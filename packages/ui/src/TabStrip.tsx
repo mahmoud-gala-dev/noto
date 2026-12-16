@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { groupColor, groupTabs } from '@noto/core';
 import type { Direction, Translator } from '@noto/i18n';
 
 export interface TabView {
@@ -6,12 +7,27 @@ export interface TabView {
   title: string;
   dirty: boolean;
   pinned: boolean;
+  groupId: string | null;
+  position: string;
+}
+
+export interface GroupView {
+  id: string;
+  name: string;
+  colorHex: string;
+  colorToken: string;
+  icon: string | null;
+  collapsed: boolean;
+  pinned: boolean;
+  position: string;
 }
 
 export interface TabStripProps {
   tabs: TabView[];
+  groups: GroupView[];
   activeTabId: string | null;
   dir: Direction;
+  theme: 'light' | 'dark';
   t: Translator;
   canReopen: boolean;
   onSelect: (id: string) => void;
@@ -24,30 +40,49 @@ export interface TabStripProps {
   onCloseToRight: (id: string) => void;
   onReopen: () => void;
   onDuplicate: (id: string) => void;
+  onCreateGroup: () => void;
+  onRenameGroup: (id: string, name: string) => void;
+  onSetGroupColor: (id: string, token: string) => void;
+  onSetGroupIcon: (id: string, icon: string) => void;
+  onToggleGroupCollapsed: (id: string) => void;
+  onToggleGroupPinned: (id: string) => void;
+  onDeleteGroup: (id: string) => void;
+  onMoveTabToGroup: (tabId: string, groupId: string | null) => void;
 }
 
 interface DragState {
   id: string;
   startX: number;
+  x: number;
+  y: number;
   active: boolean;
 }
+
+const ICONS = ['folder', 'briefcase', 'book', 'flask', 'bug', 'rocket', 'star', 'heart', 'code', 'pen', 'globe', 'archive'];
+const TOKENS = ['blue', 'purple', 'green', 'red', 'orange', 'pink', 'teal', 'yellow', 'gray'];
 
 /**
  * The tab strip. Reordering is pointer based rather than HTML5 drag and drop,
  * because pointer events give an exact insertion index, work the same in RTL,
- * and are scriptable in the end-to-end tests.
+ * and are scriptable in the end-to-end tests. Dropping a tab on a group header
+ * moves it into that group.
  */
 export function TabStrip(props: TabStripProps) {
-  const { tabs, activeTabId, dir, t } = props;
+  const { tabs, groups, activeTabId, dir, t, theme } = props;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [dropGroupId, setDropGroupId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
+  const [groupNameValue, setGroupNameValue] = useState('');
   const [listOpen, setListOpen] = useState(false);
 
-  const pinnedCount = tabs.filter((tab) => tab.pinned).length;
+  const buckets = groupTabs(tabs, groups);
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const activeGroup = activeTab?.groupId ? groups.find((group) => group.id === activeTab.groupId) ?? null : null;
 
   const indexFromX = useCallback(
     (clientX: number, movingId: string): number => {
@@ -62,27 +97,29 @@ export function TabStrip(props: TabStripProps) {
         if (past) boundary += 1;
       });
       const ownIndex = elements.findIndex((element) => element.dataset.tabId === movingId);
-      let target = ownIndex !== -1 && boundary > ownIndex ? boundary - 1 : boundary;
-      const moving = tabs.find((tab) => tab.id === movingId);
-      const pinnedInRest = tabs.filter((tab) => tab.id !== movingId && tab.pinned).length;
-      const restLength = tabs.length - 1;
-      if (moving?.pinned) target = Math.min(target, pinnedInRest);
-      else target = Math.max(target, pinnedInRest);
-      return Math.max(0, Math.min(target, restLength));
+      const target = ownIndex !== -1 && boundary > ownIndex ? boundary - 1 : boundary;
+      return Math.max(0, Math.min(target, elements.length - 1));
     },
-    [dir, tabs],
+    [dir],
   );
 
   const endDrag = useCallback(
     (commit: boolean) => {
       const drag = dragRef.current;
       const target = dropIndex;
+      const groupTarget = dropGroupId;
       dragRef.current = null;
       setDraggingId(null);
       setDropIndex(null);
-      if (commit && drag?.active && target !== null) props.onReorder(drag.id, target);
+      setDropGroupId(null);
+      if (!commit || !drag?.active) return;
+      if (groupTarget) {
+        props.onMoveTabToGroup(drag.id, groupTarget);
+        return;
+      }
+      if (target !== null) props.onReorder(drag.id, target);
     },
-    [dropIndex, props],
+    [dropGroupId, dropIndex, props],
   );
 
   useEffect(() => {
@@ -90,14 +127,10 @@ export function TabStrip(props: TabStripProps) {
     const strip = stripRef.current;
     const element = strip?.querySelector<HTMLElement>(`[data-tab-id="${activeTabId}"]`);
     if (!strip || !element) return;
-    // Scroll the strip itself, never the document: scrollIntoView would move the
-    // whole page and hide the header.
     const left = element.offsetLeft;
     const right = left + element.offsetWidth;
     if (left < strip.scrollLeft) strip.scrollLeft = left - 8;
-    else if (right > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollLeft = right - strip.clientWidth + 8;
-    }
+    else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth + 8;
   }, [activeTabId, tabs.length]);
 
   useEffect(() => {
@@ -109,103 +142,177 @@ export function TabStrip(props: TabStripProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [draggingId, endDrag]);
 
-  const dropBoundaryTabId =
-    dropIndex === null
-      ? null
-      : (() => {
-          const withoutDragged = tabs.filter((tab) => tab.id !== draggingId);
-          return withoutDragged[dropIndex]?.id ?? null;
-        })();
+  const renderTab = (tab: TabView, color: string | null) => {
+    const isRenaming = renamingId === tab.id;
+    return (
+      <div
+        key={tab.id}
+        data-tab-id={tab.id}
+        role="tab"
+        aria-selected={tab.id === activeTabId}
+        tabIndex={tab.id === activeTabId ? 0 : -1}
+        style={color ? { boxShadow: `inset 0 -2px 0 ${color}` } : undefined}
+        className={[
+          'noto-tab',
+          tab.id === activeTabId ? 'is-active' : '',
+          tab.id === draggingId ? 'is-dragging' : '',
+          tab.pinned ? 'is-pinned' : '',
+          dropIndex !== null && dropGroupId === null ? 'is-drop-target' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          if ((event.target as HTMLElement).closest('button, input')) return;
+          dragRef.current = { id: tab.id, startX: event.clientX, x: event.clientX, y: event.clientY, active: false };
+          (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const drag = dragRef.current;
+          if (!drag || drag.id !== tab.id) return;
+          drag.x = event.clientX;
+          drag.y = event.clientY;
+          if (!drag.active && Math.abs(event.clientX - drag.startX) < 5) return;
+          drag.active = true;
+          setDraggingId(tab.id);
+          const overGroup = document
+            .elementFromPoint(event.clientX, event.clientY)
+            ?.closest<HTMLElement>('[data-group-id]');
+          if (overGroup?.dataset.groupId) {
+            setDropGroupId(overGroup.dataset.groupId);
+            setDropIndex(null);
+          } else {
+            setDropGroupId(null);
+            setDropIndex(indexFromX(event.clientX, tab.id));
+          }
+        }}
+        onPointerUp={() => endDrag(true)}
+        onPointerCancel={() => endDrag(false)}
+        onClick={() => props.onSelect(tab.id)}
+        onDoubleClick={() => {
+          setRenamingId(tab.id);
+          setRenameValue(tab.title);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') props.onSelect(tab.id);
+          if (event.key === 'F2') {
+            setRenamingId(tab.id);
+            setRenameValue(tab.title);
+          }
+        }}
+      >
+        {tab.pinned && (
+          <span className="noto-tab-pin" aria-hidden="true">
+            &#128204;
+          </span>
+        )}
+        {isRenaming ? (
+          <input
+            className="noto-tab-rename"
+            value={renameValue}
+            autoFocus
+            onChange={(event) => setRenameValue(event.target.value)}
+            onBlur={() => {
+              props.onRename(tab.id, renameValue);
+              setRenamingId(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                props.onRename(tab.id, renameValue);
+                setRenamingId(null);
+              } else if (event.key === 'Escape') {
+                setRenamingId(null);
+              }
+            }}
+          />
+        ) : (
+          <span className="noto-tab-title">{tab.title || t('doc.untitled')}</span>
+        )}
+        {tab.dirty && <span className="noto-tab-dirty" aria-label="unsaved" />}
+        <button
+          type="button"
+          className="noto-tab-close"
+          aria-label={`${t('action.closeTab')}: ${tab.title}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onClose(tab.id);
+          }}
+        >
+          &#215;
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="noto-tabbar-wrap">
       <div className="noto-tabbar" role="tablist" aria-label="Documents" ref={stripRef}>
-        {tabs.map((tab) => {
-          const isRenaming = renamingId === tab.id;
+        {buckets.map((bucket) => {
+          const group = bucket.group;
+          if (!group) {
+            return (
+              <div className="noto-group-bucket" key="loose">
+                {bucket.tabs.map((tab) => renderTab(tab, null))}
+              </div>
+            );
+          }
+          const color = groupColor(group.colorToken, theme, group.colorHex);
+          const isRenamingGroup = renamingGroupId === group.id;
           return (
-            <div
-              key={tab.id}
-              data-tab-id={tab.id}
-              role="tab"
-              aria-selected={tab.id === activeTabId}
-              tabIndex={tab.id === activeTabId ? 0 : -1}
-              className={[
-                'noto-tab',
-                tab.id === activeTabId ? 'is-active' : '',
-                tab.id === draggingId ? 'is-dragging' : '',
-                tab.pinned ? 'is-pinned' : '',
-                dropBoundaryTabId === tab.id ? 'is-drop-before' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              onPointerDown={(event) => {
-                if (event.button !== 0) return;
-                if ((event.target as HTMLElement).closest('button, input')) return;
-                dragRef.current = { id: tab.id, startX: event.clientX, active: false };
-                (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-              }}
-              onPointerMove={(event) => {
-                const drag = dragRef.current;
-                if (!drag || drag.id !== tab.id) return;
-                if (!drag.active && Math.abs(event.clientX - drag.startX) < 5) return;
-                drag.active = true;
-                setDraggingId(tab.id);
-                setDropIndex(indexFromX(event.clientX, tab.id));
-              }}
-              onPointerUp={() => endDrag(true)}
-              onPointerCancel={() => endDrag(false)}
-              onClick={() => props.onSelect(tab.id)}
-              onDoubleClick={() => {
-                setRenamingId(tab.id);
-                setRenameValue(tab.title);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') props.onSelect(tab.id);
-                if (event.key === 'F2') {
-                  setRenamingId(tab.id);
-                  setRenameValue(tab.title);
-                }
-              }}
-            >
-              {tab.pinned && (
-                <span className="noto-tab-pin" aria-hidden="true">
-                  &#128204;
-                </span>
-              )}
-              {isRenaming ? (
-                <input
-                  className="noto-tab-rename"
-                  value={renameValue}
-                  autoFocus
-                  onChange={(event) => setRenameValue(event.target.value)}
-                  onBlur={() => {
-                    props.onRename(tab.id, renameValue);
-                    setRenamingId(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      props.onRename(tab.id, renameValue);
-                      setRenamingId(null);
-                    } else if (event.key === 'Escape') {
-                      setRenamingId(null);
-                    }
-                  }}
-                />
-              ) : (
-                <span className="noto-tab-title">{tab.title || t('doc.untitled')}</span>
-              )}
-              {tab.dirty && <span className="noto-tab-dirty" aria-label="unsaved" />}
-              <button
-                type="button"
-                className="noto-tab-close"
-                aria-label={`${t('action.closeTab')}: ${tab.title}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onClose(tab.id);
+            <div className="noto-group-bucket" key={group.id}>
+              <div
+                data-group-id={group.id}
+                className={[
+                  'noto-group-header',
+                  dropGroupId === group.id ? 'is-drop-target' : '',
+                  activeGroup?.id === group.id ? 'is-active-group' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                style={{ borderColor: color, color }}
+                onDoubleClick={() => {
+                  setRenamingGroupId(group.id);
+                  setGroupNameValue(group.name);
                 }}
+                title={group.name}
               >
-                &#215;
-              </button>
+                <button
+                  type="button"
+                  className="noto-group-collapse"
+                  aria-label={group.collapsed ? t('action.expandGroup') : t('action.collapseGroup')}
+                  aria-expanded={!group.collapsed}
+                  onClick={() => props.onToggleGroupCollapsed(group.id)}
+                >
+                  {group.collapsed ? '\u25B8' : '\u25BE'}
+                </button>
+                <span className="noto-group-icon" aria-hidden="true">
+                  {group.icon ? group.icon.slice(0, 2) : '\u25CF'}
+                </span>
+                {isRenamingGroup ? (
+                  <input
+                    className="noto-group-rename"
+                    value={groupNameValue}
+                    autoFocus
+                    onChange={(event) => setGroupNameValue(event.target.value)}
+                    onBlur={() => {
+                      props.onRenameGroup(group.id, groupNameValue);
+                      setRenamingGroupId(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        props.onRenameGroup(group.id, groupNameValue);
+                        setRenamingGroupId(null);
+                      } else if (event.key === 'Escape') {
+                        setRenamingGroupId(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <span className="noto-group-name">{group.name}</span>
+                )}
+                <span className="noto-group-count">{bucket.tabs.length}</span>
+              </div>
+              {!group.collapsed && bucket.tabs.map((tab) => renderTab(tab, color))}
             </div>
           );
         })}
@@ -232,39 +339,103 @@ export function TabStrip(props: TabStripProps) {
               {t('action.tabList')} ({tabs.length})
             </strong>
           </div>
-          <ul className="noto-tab-list-rows">
-            {tabs.map((tab) => (
-              <li key={tab.id}>
+          {buckets.map((bucket) => (
+            <div key={bucket.group?.id ?? 'loose'} className="noto-tab-list-group">
+              {bucket.group && (
+                <div className="noto-tab-list-group-name" style={{ color: groupColor(bucket.group.colorToken, theme, bucket.group.colorHex) }}>
+                  {bucket.group.name} ({bucket.tabs.length})
+                </div>
+              )}
+              <ul className="noto-tab-list-rows">
+                {bucket.tabs.map((tab) => (
+                  <li key={tab.id}>
+                    <button
+                      type="button"
+                      className="noto-tab-list-row"
+                      onClick={() => {
+                        setListOpen(false);
+                        props.onSelect(tab.id);
+                      }}
+                    >
+                      <span className={tab.id === activeTabId ? 'is-current' : ''}>{tab.title || t('doc.untitled')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="noto-tab-list-action"
+                      aria-label={tab.pinned ? t('action.unpin') : t('action.pin')}
+                      onClick={() => props.onTogglePin(tab.id)}
+                    >
+                      {tab.pinned ? '\u2605' : '\u2606'}
+                    </button>
+                    <button
+                      type="button"
+                      className="noto-tab-list-action"
+                      aria-label={`${t('action.closeTab')}: ${tab.title}`}
+                      onClick={() => props.onClose(tab.id)}
+                    >
+                      &#215;
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="noto-tab-list-foot">
+            <button
+              type="button"
+              className="noto-tab-list-command"
+              disabled={!activeTabId}
+              onClick={() => {
+                setListOpen(false);
+                props.onCreateGroup();
+              }}
+            >
+              {t('action.newGroup')}
+            </button>
+            {activeGroup && (
+              <>
                 <button
                   type="button"
-                  className="noto-tab-list-row"
+                  className="noto-tab-list-command"
                   onClick={() => {
                     setListOpen(false);
-                    props.onSelect(tab.id);
+                    props.onToggleGroupPinned(activeGroup.id);
                   }}
                 >
-                  <span className={tab.id === activeTabId ? 'is-current' : ''}>{tab.title || t('doc.untitled')}</span>
+                  {activeGroup.pinned ? t('action.unpinGroup') : t('action.pinGroup')}
                 </button>
                 <button
                   type="button"
-                  className="noto-tab-list-action"
-                  aria-label={tab.pinned ? t('action.unpin') : t('action.pin')}
-                  onClick={() => props.onTogglePin(tab.id)}
+                  className="noto-tab-list-command"
+                  onClick={() => {
+                    setListOpen(false);
+                    props.onDeleteGroup(activeGroup.id);
+                  }}
                 >
-                  {tab.pinned ? '★' : '☆'}
+                  {t('action.deleteGroup')}
                 </button>
-                <button
-                  type="button"
-                  className="noto-tab-list-action"
-                  aria-label={`${t('action.closeTab')}: ${tab.title}`}
-                  onClick={() => props.onClose(tab.id)}
-                >
-                  &#215;
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="noto-tab-list-foot">
+                {TOKENS.map((token) => (
+                  <button
+                    key={token}
+                    type="button"
+                    className="noto-color-swatch"
+                    aria-label={`${t('action.groupColor')}: ${token}`}
+                    style={{ background: groupColor(token, theme) }}
+                    onClick={() => props.onSetGroupColor(activeGroup.id, token)}
+                  />
+                ))}
+                {ICONS.slice(0, 8).map((icon) => (
+                  <button
+                    key={icon}
+                    type="button"
+                    className="noto-tab-list-command"
+                    onClick={() => props.onSetGroupIcon(activeGroup.id, icon)}
+                  >
+                    {icon}
+                  </button>
+                ))}
+              </>
+            )}
             <button
               type="button"
               className="noto-tab-list-command"
@@ -272,10 +443,10 @@ export function TabStrip(props: TabStripProps) {
               onClick={() => {
                 if (!activeTabId) return;
                 setListOpen(false);
-                props.onTogglePin(activeTabId);
+                props.onDuplicate(activeTabId);
               }}
             >
-              {tabs.find((tab) => tab.id === activeTabId)?.pinned ? t('action.unpin') : t('action.pin')}
+              {t('action.duplicate')}
             </button>
             <button
               type="button"
@@ -304,18 +475,6 @@ export function TabStrip(props: TabStripProps) {
             <button
               type="button"
               className="noto-tab-list-command"
-              disabled={!activeTabId}
-              onClick={() => {
-                if (!activeTabId) return;
-                setListOpen(false);
-                props.onDuplicate(activeTabId);
-              }}
-            >
-              {t('action.duplicate')}
-            </button>
-            <button
-              type="button"
-              className="noto-tab-list-command"
               disabled={!props.canReopen}
               onClick={() => {
                 setListOpen(false);
@@ -327,9 +486,6 @@ export function TabStrip(props: TabStripProps) {
           </div>
         </div>
       )}
-      <span className="noto-visually-hidden" aria-live="polite">
-        {pinnedCount > 0 ? `${pinnedCount} ${t('action.pinned')}` : ''}
-      </span>
     </div>
   );
 }

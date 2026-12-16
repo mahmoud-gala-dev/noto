@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClosedTabsStack,
+  GROUP_PALETTE,
+  groupColor,
+  groupTabs,
   nextActiveId,
   planCloseOthers,
   planCloseToRight,
@@ -13,9 +16,9 @@ import {
 } from '@noto/core';
 import { CodeEditor } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
-import type { DocumentRecord, Tab } from '@noto/shared-types';
+import type { DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { Shell, type MenuGroup, type SaveState, type TabView } from '@noto/ui';
+import { Shell, type GroupView, type MenuGroup, type SaveState, type TabView } from '@noto/ui';
 
 const WELCOME = `مرحباً بك في نوتو.
 Welcome to NOTO.
@@ -38,6 +41,7 @@ interface OpenTab {
   position: string;
   editorType: string;
   cursor: { anchor: number; head: number; scrollTop: number } | null;
+  groupId: string | null;
 }
 
 interface UiPreferences {
@@ -66,6 +70,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
   const [wordWrap, setWordWrap] = useState(true);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const [groups, setGroups] = useState<GroupView[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
@@ -88,6 +93,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefLoadedRef = useRef(false);
   const closedRef = useRef(new ClosedTabsStack(25));
+  const groupsRef = useRef<GroupView[]>([]);
   const cursorRef = useRef<{ anchor: number; head: number; scrollTop: number } | null>(null);
 
   const setTabsAndRef = useCallback((next: OpenTab[]) => {
@@ -99,6 +105,11 @@ export function App({ store, platform, windowControls }: AppProps) {
   useEffect(() => {
     activeTabRef.current = activeTabId;
   }, [activeTabId]);
+
+  const setGroupsAndRef = useCallback((next: GroupView[]) => {
+    groupsRef.current = next;
+    setGroups(next);
+  }, []);
 
   const applyRecord = useCallback((record: DocumentRecord) => {
     docRef.current = record;
@@ -186,7 +197,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         id: tab.id,
         sessionId: sessionRef.current ?? '',
         documentId: tab.documentId,
-        groupId: null,
+        groupId: tab.groupId,
         position: tab.position,
         pinned: tab.pinned,
         editorType: tab.editorType as Tab['editorType'],
@@ -240,6 +251,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         sessionId,
         documentId: record.id,
         pinned: options.pinned ?? false,
+        groupId: groupsRef.current[0]?.id ?? null,
       });
       const open: OpenTab = {
         id: tab.id,
@@ -250,6 +262,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         position: tab.position,
         editorType: tab.editorType,
         cursor: null,
+        groupId: tab.groupId,
       };
       setTabsAndRef([...tabsRef.current, open]);
       applyRecord(record);
@@ -309,6 +322,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       documentId: record.documentId,
       position: record.position,
       pinned: record.pinned,
+      groupId: groupsRef.current[0]?.id ?? null,
     });
     setTabsAndRef([
       ...tabsRef.current,
@@ -321,6 +335,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         position: tab.position,
         editorType: tab.editorType,
         cursor: null,
+        groupId: tab.groupId,
       },
     ]);
     await openTab(tab.id);
@@ -334,7 +349,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         id: tab.id,
         sessionId: sessionRef.current ?? '',
         documentId: tab.documentId,
-        groupId: null,
+        groupId: tab.groupId,
         position: tab.position,
         pinned: !tab.pinned,
         editorType: tab.editorType as Tab['editorType'],
@@ -371,7 +386,9 @@ export function App({ store, platform, windowControls }: AppProps) {
 
   const reorderTab = useCallback(
     async (tabId: string, targetIndex: number) => {
-      const plan = planReorder(tabsRef.current, tabId, targetIndex, positionBetween);
+      const buckets = groupTabs(tabsRef.current, groupsRef.current);
+      const visible = buckets.flatMap((bucket) => (bucket.group?.collapsed ? [] : bucket.tabs));
+      const plan = planReorder(visible, tabId, targetIndex, positionBetween);
       const change = plan[0];
       if (!change) return;
       const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
@@ -380,7 +397,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         id: tab.id,
         sessionId: sessionRef.current ?? '',
         documentId: tab.documentId,
-        groupId: null,
+        groupId: tab.groupId,
         position: change.position,
         pinned: tab.pinned,
         editorType: tab.editorType as Tab['editorType'],
@@ -411,6 +428,75 @@ export function App({ store, platform, windowControls }: AppProps) {
     [addDocument, locale, persist, store, t],
   );
 
+  const toGroupView = (group: TabGroup): GroupView => ({
+    id: group.id,
+    name: group.name,
+    colorHex: group.colorHex,
+    colorToken: group.colorToken,
+    icon: group.icon,
+    collapsed: group.collapsed,
+    pinned: group.pinned,
+    position: group.position,
+  });
+
+  const createGroup = useCallback(async () => {
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return;
+    const tokens = Object.keys(GROUP_PALETTE) as Array<keyof typeof GROUP_PALETTE>;
+    const token = tokens[groupsRef.current.length % tokens.length] ?? 'blue';
+    const group = await store.createGroup({
+      workspaceId,
+      name: `${t('action.newGroup')} ${groupsRef.current.length + 1}`,
+      colorHex: GROUP_PALETTE[token].light,
+      colorToken: token,
+    });
+    setGroupsAndRef([...groupsRef.current, toGroupView(group)]);
+    const active = activeTabRef.current;
+    if (active) await moveTabToGroupRef.current(active, group.id);
+  }, [setGroupsAndRef, store, t]);
+
+  const moveTabToGroup = useCallback(
+    async (tabId: string, groupId: string | null) => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab || tab.groupId === groupId) return;
+      await store.upsertTab({
+        id: tab.id,
+        sessionId: sessionRef.current ?? '',
+        documentId: tab.documentId,
+        groupId,
+        position: tab.position,
+        pinned: tab.pinned,
+        editorType: tab.editorType as Tab['editorType'],
+        cursorJson: tab.cursor ? JSON.stringify({ anchor: tab.cursor.anchor, head: tab.cursor.head }) : null,
+        scrollTop: tab.cursor?.scrollTop ?? 0,
+        dirty: tab.dirty,
+      });
+      setTabsAndRef(tabsRef.current.map((candidate) => (candidate.id === tabId ? { ...candidate, groupId } : candidate)));
+    },
+    [setTabsAndRef, store],
+  );
+  const moveTabToGroupRef = useRef(moveTabToGroup);
+  moveTabToGroupRef.current = moveTabToGroup;
+
+  const updateGroup = useCallback(
+    async (id: string, patch: { name?: string; colorHex?: string; colorToken?: string; icon?: string; collapsed?: boolean; pinned?: boolean }) => {
+      const updated = await store.updateGroup(id, patch);
+      setGroupsAndRef(groupsRef.current.map((group) => (group.id === id ? toGroupView(updated) : group)));
+    },
+    [setGroupsAndRef, store],
+  );
+
+  const deleteGroup = useCallback(
+    async (id: string) => {
+      await store.deleteGroup(id);
+      setGroupsAndRef(groupsRef.current.filter((group) => group.id !== id));
+      setTabsAndRef(
+        tabsRef.current.map((candidate) => (candidate.groupId === id ? { ...candidate, groupId: null } : candidate)),
+      );
+    },
+    [setGroupsAndRef, setTabsAndRef, store],
+  );
+
   const closeMany = useCallback(
     async (ids: string[]) => {
       for (const id of ids) await closeTabById(id);
@@ -432,6 +518,18 @@ export function App({ store, platform, windowControls }: AppProps) {
         if (preferences?.locale === 'ar' || preferences?.locale === 'en') setLocale(preferences.locale);
         if (typeof preferences?.wordWrap === 'boolean') setWordWrap(preferences.wordWrap);
         prefLoadedRef.current = true;
+        let storedGroups = await store.listGroups(workspace.id);
+        if (storedGroups.length === 0) {
+          await store.createGroup({
+            workspaceId: workspace.id,
+            name: 'Default',
+            colorHex: GROUP_PALETTE.blue.light,
+            colorToken: 'blue',
+            isDefault: true,
+          });
+          storedGroups = await store.listGroups(workspace.id);
+        }
+        setGroupsAndRef(storedGroups.map(toGroupView));
         const storedTabs = await store.listTabs(session.id);
         const open: OpenTab[] = [];
         for (const tab of storedTabs) {
@@ -455,6 +553,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             position: tab.position,
             editorType: tab.editorType,
             cursor,
+            groupId: tab.groupId,
           });
         }
         if (cancelled) return;
@@ -620,6 +719,8 @@ export function App({ store, platform, windowControls }: AppProps) {
     title: tab.title || t('doc.untitled'),
     dirty: tab.dirty,
     pinned: tab.pinned,
+    groupId: tab.groupId,
+    position: tab.position,
   }));
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
@@ -647,6 +748,8 @@ export function App({ store, platform, windowControls }: AppProps) {
       platform={platform}
       menus={menus}
       tabs={tabViews}
+      groups={groups}
+      theme={resolvedTheme}
       activeTabId={activeTabId}
       canReopen={canReopen}
       onSelectTab={(id) => void openTab(id)}
@@ -659,6 +762,25 @@ export function App({ store, platform, windowControls }: AppProps) {
       onCloseToRight={(id) => void closeMany(planCloseToRight(tabsRef.current, id))}
       onReopenClosed={() => void reopenClosed()}
       onDuplicateTab={(id) => void duplicateTab(id)}
+      onCreateGroup={() => void createGroup()}
+      onRenameGroup={(id, name) => void updateGroup(id, { name })}
+      onSetGroupColor={(id, token) =>
+        void updateGroup(id, {
+          colorToken: token,
+          colorHex: GROUP_PALETTE[token as keyof typeof GROUP_PALETTE]?.[resolvedTheme] ?? '#4b5563',
+        })
+      }
+      onSetGroupIcon={(id, icon) => void updateGroup(id, { icon })}
+      onToggleGroupCollapsed={(id) => {
+        const group = groupsRef.current.find((candidate) => candidate.id === id);
+        if (group) void updateGroup(id, { collapsed: !group.collapsed });
+      }}
+      onToggleGroupPinned={(id) => {
+        const group = groupsRef.current.find((candidate) => candidate.id === id);
+        if (group) void updateGroup(id, { pinned: !group.pinned });
+      }}
+      onDeleteGroup={(id) => void deleteGroup(id)}
+      onMoveTabToGroup={(tabId, groupId) => void moveTabToGroup(tabId, groupId)}
       editor={
         activeTab ? (
           <CodeEditor

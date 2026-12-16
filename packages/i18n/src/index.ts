@@ -47,6 +47,14 @@ const en: Catalogue = {
   'action.rename': 'Rename',
   'action.duplicate': 'Duplicate',
   'action.wordWrap': 'Word wrap',
+  'action.newGroup': 'New group',
+  'action.pinGroup': 'Pin group',
+  'action.unpinGroup': 'Unpin group',
+  'action.deleteGroup': 'Delete group',
+  'action.groupColor': 'Group colour',
+  'action.collapseGroup': 'Collapse group',
+  'action.expandGroup': 'Expand group',
+  'group.default': 'Default',
 };
 
 const ar: Catalogue = {
@@ -86,6 +94,14 @@ const ar: Catalogue = {
   'action.rename': 'غيّر الاسم',
   'action.duplicate': 'انسخ',
   'action.wordWrap': 'التفاف السطور',
+  'action.newGroup': 'مجموعة جديدة',
+  'action.pinGroup': 'ثبّت المجموعة',
+  'action.unpinGroup': 'ألغِ تثبيت المجموعة',
+  'action.deleteGroup': 'احذف المجموعة',
+  'action.groupColor': 'لون المجموعة',
+  'action.collapseGroup': 'اطوِ المجموعة',
+  'action.expandGroup': 'افرد المجموعة',
+  'group.default': 'الافتراضية',
 };
 
 const catalogues: Record<Locale, Catalogue> = { en, ar };

@@ -584,3 +584,96 @@ body {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.noto-group-bucket {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid var(--noto-border);
+}
+
+.noto-group-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  max-width: 190px;
+  padding-block: 3px;
+  padding-inline: 6px;
+  border: 1px solid;
+  border-radius: 999px;
+  background: var(--noto-surface-2);
+  font-size: 12px;
+  cursor: default;
+  user-select: none;
+}
+
+.noto-group-header.is-drop-target {
+  outline: 2px solid var(--noto-accent);
+  outline-offset: 1px;
+}
+
+.noto-group-header.is-active-group {
+  background: var(--noto-hover);
+}
+
+.noto-group-collapse {
+  font: inherit;
+  font-size: 10px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.noto-group-icon {
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.noto-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.noto-group-count {
+  opacity: 0.75;
+}
+
+.noto-group-rename {
+  font: inherit;
+  font-size: 12px;
+  width: 90px;
+  color: var(--noto-text);
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-accent);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+.noto-tab.is-drop-target {
+  outline: 2px solid var(--noto-accent);
+  outline-offset: -2px;
+}
+
+.noto-color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--noto-border);
+  cursor: pointer;
+}
+
+.noto-tab-list-group {
+  margin-block-end: 6px;
+}
+
+.noto-tab-list-group-name {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+}

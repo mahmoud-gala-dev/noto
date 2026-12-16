@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Direction, Locale, Translator } from '@noto/i18n';
-import { TabStrip, type TabView } from './TabStrip';
+import { TabStrip, type GroupView, type TabView } from './TabStrip';
 
-export type { TabView } from './TabStrip';
+export type { TabView, GroupView } from './TabStrip';
 export { TabStrip } from './TabStrip';
 
 export interface MenuItem {
@@ -28,6 +28,8 @@ export interface ShellProps {
   platform: 'web' | 'desktop';
   menus: MenuGroup[];
   tabs: TabView[];
+  groups: GroupView[];
+  theme: 'light' | 'dark';
   activeTabId: string | null;
   canReopen: boolean;
   onSelectTab: (id: string) => void;
@@ -40,6 +42,14 @@ export interface ShellProps {
   onCloseToRight: (id: string) => void;
   onReopenClosed: () => void;
   onDuplicateTab: (id: string) => void;
+  onCreateGroup: () => void;
+  onRenameGroup: (id: string, name: string) => void;
+  onSetGroupColor: (id: string, token: string) => void;
+  onSetGroupIcon: (id: string, icon: string) => void;
+  onToggleGroupCollapsed: (id: string) => void;
+  onToggleGroupPinned: (id: string) => void;
+  onDeleteGroup: (id: string) => void;
+  onMoveTabToGroup: (tabId: string, groupId: string | null) => void;
   editor: React.ReactNode;
   title: string;
   onTitleChange: (value: string) => void;
@@ -164,6 +174,8 @@ export function Shell(props: ShellProps) {
 
       <TabStrip
         tabs={props.tabs}
+        groups={props.groups}
+        theme={props.theme}
         activeTabId={props.activeTabId}
         dir={dir}
         t={t}
@@ -178,6 +190,14 @@ export function Shell(props: ShellProps) {
         onCloseToRight={props.onCloseToRight}
         onReopen={props.onReopenClosed}
         onDuplicate={props.onDuplicateTab}
+        onCreateGroup={props.onCreateGroup}
+        onRenameGroup={props.onRenameGroup}
+        onSetGroupColor={props.onSetGroupColor}
+        onSetGroupIcon={props.onSetGroupIcon}
+        onToggleGroupCollapsed={props.onToggleGroupCollapsed}
+        onToggleGroupPinned={props.onToggleGroupPinned}
+        onDeleteGroup={props.onDeleteGroup}
+        onMoveTabToGroup={props.onMoveTabToGroup}
       />
 
       <main className="noto-main">
