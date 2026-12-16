@@ -37,11 +37,18 @@ revision the next push should carry.
 runtime, never compiled in. The key's own JWT payload is read: a token claiming
 `service_role` is refused, and a non-https URL is refused.
 
+**Attachment upload queue** (`packages/sync/src/attachments.ts`). `planAttachmentUploads`
+enforces the 25 MB per-file cap and the 200 MB per-document budget before a byte is
+read, refuses in the order given so the same list always yields the same plan, and
+counts bytes already stored against the budget. `runAttachmentUploads` uploads one
+file at a time, reports progress after each, records a failure and carries on, so one
+bad file cannot block the rest.
+
 **Sync panel** (File menu, `packages/ui/src/SyncPanel.tsx`). Shows local-only or
 connected state, how many changes are waiting, the connect form, the conflicts with
-their three choices, and, while no backend is configured, a button that simulates a
-second device so the conflict path runs through the same merge and resolve code the
-server will use later.
+their three choices, the document's files with their sizes and upload progress, and,
+while no backend is configured, buttons that simulate a second device and an upload so
+the conflict and upload paths run through the same code the server will use later.
 
 ## Live proof
 
@@ -56,9 +63,16 @@ server will use later.
 | picking Keep both | document ends with this device's line then the other device's line, conflict list empty, notice "Kept both, yours first." |
 | console errors | none |
 
+`upload-check.mjs`, exit 0: two files dropped into a rich document, both listed in the
+panel with their sizes, "Uploading one.png (0 of 2)." while the first is in flight,
+then "2 of 2 uploaded." and "Uploaded 2 file(s)."
+
+Arabic: the same panel in RTL puts the panel on the left, mirrors every heading and
+button, and keeps the URL field reading left to right. Verified live with a screenshot.
+
 ## Not done
 
 - The real transport, and the refused-request proof that needs a real project.
-- Attachment bytes in the upload queue: the caps (25 MB per file, 200 MB per document)
-  are enforced locally and shown in the panel, but nothing uploads yet.
+- Attachment bytes are queued, planned and reported, but the port they go through is a
+  stand-in: nothing is uploaded to a server yet.
 - Auth beyond storing a validated config: no sign-in, no session, no token refresh.
