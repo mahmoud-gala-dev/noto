@@ -127,12 +127,18 @@ do $$
 begin
   drop policy if exists noto_attachments_owner_read on storage.objects;
   drop policy if exists noto_attachments_owner_write on storage.objects;
+  drop policy if exists noto_attachments_owner_delete on storage.objects;
   create policy noto_attachments_owner_read on storage.objects
     for select to authenticated
     using (bucket_id = 'noto-attachments' and (storage.foldername(name))[1] = auth.uid()::text);
   create policy noto_attachments_owner_write on storage.objects
     for insert to authenticated
     with check (bucket_id = 'noto-attachments' and (storage.foldername(name))[1] = auth.uid()::text);
+  -- Without this one an uploaded file can never be removed: the delete call is
+  -- accepted and deletes nothing, which is how a stray object survives cleanup.
+  create policy noto_attachments_owner_delete on storage.objects
+    for delete to authenticated
+    using (bucket_id = 'noto-attachments' and (storage.foldername(name))[1] = auth.uid()::text);
 end
 $$;
 
