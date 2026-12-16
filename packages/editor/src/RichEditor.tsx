@@ -125,15 +125,22 @@ export function RichEditor(props: RichEditorProps) {
 
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
 
+  /**
+   * Inserts a block atom and leaves a text cursor after it. An atom stays
+   * selected after insertion, so without this the next insert would replace it.
+   */
+  const insertNode = (node: Record<string, unknown>) => {
+    const instance = editorRef.current;
+    if (!instance) return;
+    instance.chain().focus().insertContent(node).run();
+    instance.commands.setTextSelection(instance.state.selection.to);
+  };
+
   const insertFiles = async (files: File[]) => {
     for (const file of files) {
       const attached = await attachRef.current?.(file);
       if (attached) {
-        editorRef.current
-          ?.chain()
-          .focus()
-          .insertContent({ type: 'image', attrs: { attachmentId: attached.id, alt: attached.filename } })
-          .run();
+        insertNode({ type: 'image', attrs: { attachmentId: attached.id, alt: attached.filename } });
       }
     }
   };
@@ -170,6 +177,13 @@ export function RichEditor(props: RichEditorProps) {
           window.open(href, '_blank', 'noopener,noreferrer');
           return true;
         },
+        handleDrop: (_view, event) => {
+          const dropped = Array.from((event as DragEvent).dataTransfer?.files ?? []);
+          if (dropped.length === 0 || !attachRef.current) return false;
+          event.preventDefault();
+          void insertFiles(dropped);
+          return true;
+        },
         handlePaste: (_view, event) => {
           const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
           if (files.length === 0 || !attachRef.current) return false;
@@ -191,7 +205,7 @@ export function RichEditor(props: RichEditorProps) {
     props.ref,
     () => ({
       insertImage: (attachmentId: string, alt: string) => {
-        editorRef.current?.chain().focus().insertContent({ type: 'image', attrs: { attachmentId, alt } }).run();
+        insertNode({ type: 'image', attrs: { attachmentId, alt } });
       },
     }),
     [],
@@ -238,7 +252,7 @@ export function RichEditor(props: RichEditorProps) {
       noticeRef.current?.(`refused video: ${youtubeValue.slice(0, 60)}`);
       return;
     }
-    editor.chain().focus().insertContent({ type: 'youtube', attrs: { videoId: embed.id, url: embed.watchUrl } }).run();
+    insertNode({ type: 'youtube', attrs: { videoId: embed.id, url: embed.watchUrl } });
     setYoutubeOpen(false);
   };
 

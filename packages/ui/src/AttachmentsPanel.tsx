@@ -6,13 +6,14 @@ export interface AttachmentsPanelProps {
   t: Translator;
   attachments: Attachment[];
   onInsertImage: (attachment: Attachment) => void;
+  onOpen: (attachment: Attachment) => void;
   onDelete: (attachment: Attachment) => void;
   onAddFiles: () => void;
   onClose: () => void;
 }
 
 /** The files a document carries. Adding happens in the editor; this lists them. */
-export function AttachmentsPanel({ t, attachments, onInsertImage, onDelete, onAddFiles, onClose }: AttachmentsPanelProps) {
+export function AttachmentsPanel({ t, attachments, onInsertImage, onOpen, onDelete, onAddFiles, onClose }: AttachmentsPanelProps) {
   return (
     <aside className="noto-appearance noto-attachments" role="dialog" aria-label={t('attachments.title')}>
       <header className="noto-appearance-head">
@@ -32,6 +33,14 @@ export function AttachmentsPanel({ t, attachments, onInsertImage, onDelete, onAd
                   {attachment.filename}
                 </span>
                 <span className="noto-attachment-size">{formatBytes(attachment.byteSize)}</span>
+                <button
+                  type="button"
+                  className="noto-attachment-action"
+                  onClick={() => onOpen(attachment)}
+                  title={t('attachments.open')}
+                >
+                  {t('attachments.open')}
+                </button>
                 {attachment.mimeType.startsWith('image/') && (
                   <button
                     type="button"

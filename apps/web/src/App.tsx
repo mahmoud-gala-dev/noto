@@ -1045,6 +1045,26 @@ export function App({ store, platform, windowControls }: AppProps) {
     [store],
   );
 
+  const openAttachment = useCallback(
+    async (attachment: Attachment) => {
+      const bytes = await store.getAttachmentBytes(attachment.id).catch(() => null);
+      if (!bytes) {
+        setNotice(t('media.missing'));
+        return;
+      }
+      const url = objectUrlFor(bytes, attachment.mimeType);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = attachment.filename;
+      anchor.rel = 'noopener';
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    },
+    [objectUrlFor, store, t],
+  );
+
   const addFilesFromPicker = useCallback(
     async (files: File[]) => {
       for (const file of files) await attachFile(file);
@@ -1224,6 +1244,7 @@ export function App({ store, platform, windowControls }: AppProps) {
               richEditorRef.current?.insertImage(attachment.id, attachment.filename);
               setAttachmentsOpen(false);
             }}
+            onOpen={(attachment) => void openAttachment(attachment)}
             onDelete={(attachment) => void deleteAttachment(attachment)}
             onAddFiles={() => fileInputRef.current?.click()}
             onClose={() => setAttachmentsOpen(false)}
