@@ -3,6 +3,8 @@ export type { PullResult, PushResult, RemoteOperation, SyncTransport } from './t
 export { SyncEngine } from './engine.js';
 export type { ConflictReport, DrainOutcome, OutboxPort } from './engine.js';
 export { mergeRemote, resolveConflict, toRemoteChanges } from './merge.js';
+export { readSyncConfig, tokenRole } from './config.js';
+export type { SyncConfig, SyncConfigInput } from './config.js';
 export type {
   ConflictChoice,
   ConflictResolution,
