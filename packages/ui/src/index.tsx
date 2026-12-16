@@ -142,10 +142,10 @@ function MenuBar({ menus }: { menus: MenuGroup[] }) {
                 <li key={item.id} role="none">
                   <button
                     type="button"
-                    role="menuitem"
+                    role={typeof item.checked === 'boolean' ? 'menuitemradio' : 'menuitem'}
                     className="noto-menu-item"
                     disabled={item.disabled}
-                    aria-checked={item.checked}
+                    aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
                     onClick={() => {
                       setOpenId(null);
                       item.onSelect();

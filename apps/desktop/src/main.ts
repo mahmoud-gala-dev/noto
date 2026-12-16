@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
 import { SqliteStore } from '@noto/storage/sqlite';
 import { STORE_METHODS, storeSchemas, type StoreMethod } from './contract.js';
 
@@ -69,8 +69,13 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
       sandbox: true,
       webSecurity: true,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
     },
   });
 
@@ -110,7 +115,33 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+/**
+ * The renderer needs no device permission at all: no camera, no microphone, no
+ * notifications, no clipboard read. Everything is refused, which is also what
+ * stops a pasted page from asking on the user's behalf.
+ */
+function lockDownSession(): void {
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
+
+/** Any window the app did not create is closed, and no contents may navigate away. */
+function lockDownContents(): void {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://') || url.startsWith('http://')) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    contents.on('will-navigate', (event, url) => {
+      if (!isTrustedSender(url)) event.preventDefault();
+    });
+  });
+}
+
 app.whenReady().then(async () => {
+  lockDownSession();
+  lockDownContents();
   registerIpc();
   await openStore();
   mainWindow = createWindow();

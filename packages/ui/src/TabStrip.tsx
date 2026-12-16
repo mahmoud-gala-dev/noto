@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { groupColor, groupTabs } from '@noto/core';
+import { ensureContrast, groupColor, groupTabs } from '@noto/core';
 import type { Direction, Translator } from '@noto/i18n';
 
 export interface TabView {
@@ -160,9 +160,6 @@ export function TabStrip(props: TabStripProps) {
       <div
         key={tab.id}
         data-tab-id={tab.id}
-        role="tab"
-        aria-selected={tab.id === activeTabId}
-        tabIndex={tab.id === activeTabId ? 0 : -1}
         style={color ? { boxShadow: `inset 0 -2px 0 ${color}` } : undefined}
         className={[
           'noto-tab',
@@ -200,21 +197,9 @@ export function TabStrip(props: TabStripProps) {
         }}
         onPointerUp={() => endDrag(true)}
         onPointerCancel={() => endDrag(false)}
-        onClick={() => props.onSelect(tab.id)}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(tab.id, event.clientX, event.clientY);
-        }}
-        onDoubleClick={() => {
-          setRenamingId(tab.id);
-          setRenameValue(tab.title);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') props.onSelect(tab.id);
-          if (event.key === 'F2') {
-            setRenamingId(tab.id);
-            setRenameValue(tab.title);
-          }
         }}
       >
         {tab.pinned && (
@@ -242,7 +227,28 @@ export function TabStrip(props: TabStripProps) {
             }}
           />
         ) : (
-          <span className="noto-tab-title">{tab.title || t('doc.untitled')}</span>
+          <button
+            type="button"
+            className="noto-tab-button"
+            aria-current={tab.id === activeTabId ? 'page' : undefined}
+            onClick={() => props.onSelect(tab.id)}
+            onDoubleClick={() => {
+              setRenamingId(tab.id);
+              setRenameValue(tab.title);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'F2') {
+                setRenamingId(tab.id);
+                setRenameValue(tab.title);
+              } else if (event.key === 'Delete') {
+                event.preventDefault();
+                props.onClose(tab.id);
+              }
+            }}
+            title={`${tab.title || t('doc.untitled')} (F2 to rename, Delete to close)`}
+          >
+            <span className="noto-tab-title">{tab.title || t('doc.untitled')}</span>
+          </button>
         )}
         {tab.dirty && <span className="noto-tab-dirty" aria-label="unsaved" />}
         <button
@@ -262,17 +268,22 @@ export function TabStrip(props: TabStripProps) {
 
   return (
     <div className="noto-tabbar-wrap">
-      <div className="noto-tabbar" role="tablist" aria-label="Documents" ref={stripRef}>
+      <div className="noto-tabbar" ref={stripRef}>
         {buckets.map((bucket) => {
           const group = bucket.group;
           if (!group) {
             return (
               <div className="noto-group-bucket" key="loose">
-                {bucket.tabs.map((tab) => renderTab(tab, null))}
+                <div className="noto-group-tabs" role="group" aria-label={t('tabs.documents')}>
+                  {bucket.tabs.map((tab) => renderTab(tab, null))}
+                </div>
               </div>
             );
           }
           const color = groupColor(group.colorToken, theme, group.colorHex);
+          // The accent is picked for a stripe, so the 12px name gets a variant
+          // that clears 4.5:1 against the strip behind it.
+          const labelColor = ensureContrast(color, theme === 'dark' ? '#262626' : '#ececec');
           const isRenamingGroup = renamingGroupId === group.id;
           return (
             <div className="noto-group-bucket" key={group.id}>
@@ -285,7 +296,7 @@ export function TabStrip(props: TabStripProps) {
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                style={{ borderColor: color, color }}
+                style={{ borderColor: color, color: labelColor }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   props.onGroupContextMenu(group.id, event.clientX, event.clientY);
@@ -332,7 +343,11 @@ export function TabStrip(props: TabStripProps) {
                 )}
                 <span className="noto-group-count">{bucket.tabs.length}</span>
               </div>
-              {!group.collapsed && bucket.tabs.map((tab) => renderTab(tab, color))}
+              {!group.collapsed && (
+                <div className="noto-group-tabs" role="group" aria-label={group.name}>
+                  {bucket.tabs.map((tab) => renderTab(tab, color))}
+                </div>
+              )}
             </div>
           );
         })}
@@ -362,7 +377,15 @@ export function TabStrip(props: TabStripProps) {
           {buckets.map((bucket) => (
             <div key={bucket.group?.id ?? 'loose'} className="noto-tab-list-group">
               {bucket.group && (
-                <div className="noto-tab-list-group-name" style={{ color: groupColor(bucket.group.colorToken, theme, bucket.group.colorHex) }}>
+                <div
+                  className="noto-tab-list-group-name"
+                  style={{
+                    color: ensureContrast(
+                      groupColor(bucket.group.colorToken, theme, bucket.group.colorHex),
+                      theme === 'dark' ? '#262626' : '#ffffff',
+                    ),
+                  }}
+                >
                   {bucket.group.name} ({bucket.tabs.length})
                 </div>
               )}

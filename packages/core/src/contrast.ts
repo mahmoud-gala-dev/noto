@@ -44,3 +44,28 @@ export function readableTextColor(
   const ratio = Math.max(onLight, onDark);
   return { color, ratio, meetsMinimum: ratio >= minimum };
 }
+
+/**
+ * The same colour, moved toward black or white until it clears `minimum`
+ * against `background`. Small text in a group's accent colour needs this: the
+ * accent is chosen for a stripe, not for 12px type.
+ */
+export function ensureContrast(foreground: string, background: string, minimum = 4.5): string {
+  if (!HEX_COLOR.test(foreground) || !HEX_COLOR.test(background)) return foreground;
+  if (contrastRatio(foreground as HexColor, background as HexColor) >= minimum) return foreground;
+  const toward = relativeLuminance(background as HexColor) > 0.4 ? '#000000' : '#ffffff';
+  const rgb = (hex: string) => [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16));
+  const [r, g, b] = rgb(foreground);
+  const [tr, tg, tb] = rgb(toward);
+  let last = foreground;
+  for (let step = 1; step <= 20; step += 1) {
+    const t = step / 20;
+    last =
+      '#' +
+      [r + (tr - r) * t, g + (tg - g) * t, b + (tb - b) * t]
+        .map((value) => Math.round(value).toString(16).padStart(2, '0'))
+        .join('');
+    if (contrastRatio(last as HexColor, background as HexColor) >= minimum) return last;
+  }
+  return last;
+}

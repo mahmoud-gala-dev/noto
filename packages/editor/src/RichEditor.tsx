@@ -3,6 +3,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { isSafeLinkHref, parseYouTubeUrl, richToMarkdown, youtubeEmbedFor, type RichDocument } from '@noto/core';
+import { sanitizePastedHtml } from './sanitize.js';
 
 export interface AttachedFile {
   id: string;
@@ -184,6 +185,7 @@ export function RichEditor(props: RichEditorProps) {
           void insertFiles(dropped);
           return true;
         },
+        transformPastedHTML: (html: string) => sanitizePastedHtml(html),
         handlePaste: (_view, event) => {
           const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
           if (files.length === 0 || !attachRef.current) return false;

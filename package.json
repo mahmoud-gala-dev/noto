@@ -10,12 +10,14 @@
     "build:web": "pnpm --filter @noto/web build",
     "build:desktop": "pnpm --filter @noto/web build:desktop && pnpm --filter @noto/desktop build",
     "boot:desktop": "pnpm build:desktop && pnpm --filter @noto/desktop start",
-    "dev:web": "pnpm --filter @noto/web dev"
+    "dev:web": "pnpm --filter @noto/web dev",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.9",
     "typescript": "7.0.2",
