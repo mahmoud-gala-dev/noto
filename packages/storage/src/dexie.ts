@@ -1,0 +1,299 @@
+import Dexie, { type Table } from 'dexie';
+import { newId, nowMs, positionAfter, positionFirst } from '@noto/core';
+import type {
+  DocumentBody,
+  DocumentPreferences,
+  DocumentRecord,
+  DocumentSummary,
+  Session,
+  Tab,
+  TabGroup,
+  Workspace,
+} from '@noto/shared-types';
+import {
+  GroupDefaultConflictError,
+  RevConflictError,
+  type BodyInput,
+  type NewDocumentInput,
+  type NewGroupInput,
+  type StorePort,
+  type TabInput,
+} from './port.js';
+
+interface PreferenceRow {
+  key: string;
+  value: unknown;
+  updatedAt: number;
+}
+
+class NotoDexie extends Dexie {
+  workspaces!: Table<Workspace, string>;
+  documents!: Table<DocumentSummary, string>;
+  bodies!: Table<DocumentBody, string>;
+  sessions!: Table<Session, string>;
+  tabs!: Table<Tab, string>;
+  groups!: Table<TabGroup, string>;
+  preferences!: Table<PreferenceRow, string>;
+  documentPreferences!: Table<DocumentPreferences, string>;
+
+  constructor(name: string) {
+    super(name);
+    // One version block per logical migration, mirroring src/migrations.ts.
+    this.version(1).stores({
+      workspaces: 'id, position',
+      documents: 'id, workspaceId, updatedAt',
+      bodies: 'documentId',
+      sessions: 'id',
+      tabs: 'id, sessionId, documentId, groupId, position',
+      groups: 'id, workspaceId, position',
+      preferences: 'key',
+      documentPreferences: 'documentId',
+    });
+  }
+}
+
+/**
+ * Web adapter: Dexie over IndexedDB. Same port, same semantics, no SQL
+ * emulation: the conformance suite proves the two engines agree.
+ */
+export class DexieStore implements StorePort {
+  readonly engine = 'dexie' as const;
+  private db: NotoDexie | null = null;
+
+  constructor(private readonly name = 'noto') {}
+
+  private get conn(): NotoDexie {
+    if (!this.db) throw new Error('store not initialised: call init() first');
+    return this.db;
+  }
+
+  async init(): Promise<void> {
+    if (this.db) return;
+    const db = new NotoDexie(this.name);
+    await db.open();
+    this.db = db;
+  }
+
+  async close(): Promise<void> {
+    this.db?.close();
+    this.db = null;
+  }
+
+  async listWorkspaces(): Promise<Workspace[]> {
+    const rows = await this.conn.workspaces.toArray();
+    return rows
+      .filter((w) => w.deletedAt === null)
+      .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0));
+  }
+
+  async ensureDefaultWorkspace(): Promise<Workspace> {
+    const existing = (await this.listWorkspaces())[0];
+    if (existing) return existing;
+    const now = nowMs();
+    const workspace: Workspace = {
+      id: newId(),
+      name: 'Personal',
+      icon: null,
+      position: positionFirst(),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    await this.conn.workspaces.add(workspace);
+    return workspace;
+  }
+
+  async createDocument(input: NewDocumentInput): Promise<DocumentRecord> {
+    const now = nowMs();
+    const summary: DocumentSummary = {
+      id: newId(),
+      workspaceId: input.workspaceId,
+      folderId: null,
+      title: input.title ?? '',
+      editorType: input.editorType ?? 'plain',
+      language: null,
+      rev: 1,
+      isFavorite: false,
+      isPinned: false,
+      lastOpenedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    const body: DocumentBody = {
+      documentId: summary.id,
+      text: '',
+      richJson: null,
+      format: 'text',
+      richStale: false,
+      updatedAt: now,
+    };
+    await this.conn.transaction('rw', this.conn.documents, this.conn.bodies, async () => {
+      await this.conn.documents.add(summary);
+      await this.conn.bodies.add(body);
+    });
+    return { ...summary, body };
+  }
+
+  async getDocument(id: string): Promise<DocumentRecord | null> {
+    const doc = await this.conn.documents.get(id);
+    if (!doc) return null;
+    const body = (await this.conn.bodies.get(id)) ?? null;
+    return { ...doc, body };
+  }
+
+  async listDocuments(workspaceId: string): Promise<DocumentSummary[]> {
+    const rows = await this.conn.documents.where('workspaceId').equals(workspaceId).toArray();
+    return rows
+      .filter((d) => d.deletedAt === null)
+      .sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? 1 : -1));
+  }
+
+  async saveBody(documentId: string, body: BodyInput, expectedRev: number): Promise<DocumentRecord> {
+    const now = nowMs();
+    await this.conn.transaction('rw', this.conn.documents, this.conn.bodies, async () => {
+      const doc = await this.conn.documents.get(documentId);
+      if (!doc) throw new Error(`document not found: ${documentId}`);
+      if (doc.rev !== expectedRev) throw new RevConflictError(documentId, expectedRev, doc.rev);
+      await this.conn.bodies.put({
+        documentId,
+        text: body.text,
+        richJson: body.richJson ?? null,
+        format: body.format,
+        richStale: false,
+        updatedAt: now,
+      });
+      await this.conn.documents.update(documentId, { rev: doc.rev + 1, updatedAt: now });
+    });
+    const record = await this.getDocument(documentId);
+    if (!record) throw new Error(`document vanished during save: ${documentId}`);
+    return record;
+  }
+
+  async renameDocument(id: string, title: string): Promise<DocumentSummary> {
+    const now = nowMs();
+    await this.conn.documents.update(id, { title, updatedAt: now });
+    const doc = await this.conn.documents.get(id);
+    if (!doc) throw new Error(`document not found: ${id}`);
+    return doc;
+  }
+
+  async getActiveSession(): Promise<Session> {
+    const rows = await this.conn.sessions.toArray();
+    const active = rows.find((s) => s.isActive);
+    if (active) return active;
+    const now = nowMs();
+    const session: Session = {
+      id: newId(),
+      name: 'session',
+      isActive: true,
+      windowJson: '{}',
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.conn.sessions.add(session);
+    return session;
+  }
+
+  async listTabs(sessionId: string): Promise<Tab[]> {
+    const rows = await this.conn.tabs.where('sessionId').equals(sessionId).toArray();
+    return rows.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return a.position < b.position ? -1 : a.position > b.position ? 1 : 0;
+    });
+  }
+
+  async upsertTab(input: TabInput): Promise<Tab> {
+    const now = nowMs();
+    const existing = input.id ? await this.conn.tabs.get(input.id) : undefined;
+    const siblings = await this.listTabs(input.sessionId);
+    const last = siblings[siblings.length - 1];
+    const tab: Tab = existing
+      ? ({ ...existing, ...input, updatedAt: now } as Tab)
+      : {
+          id: input.id ?? newId(),
+          sessionId: input.sessionId,
+          documentId: input.documentId,
+          groupId: input.groupId ?? null,
+          position: input.position ?? positionAfter(last?.position ?? null),
+          pinned: input.pinned ?? false,
+          editorType: input.editorType ?? 'plain',
+          cursorJson: input.cursorJson ?? null,
+          scrollTop: input.scrollTop ?? 0,
+          dirty: input.dirty ?? false,
+          createdAt: now,
+          updatedAt: now,
+        };
+    await this.conn.tabs.put(tab);
+    return tab;
+  }
+
+  async deleteTab(id: string): Promise<void> {
+    await this.conn.tabs.delete(id);
+  }
+
+  async createGroup(input: NewGroupInput): Promise<TabGroup> {
+    const now = nowMs();
+    return this.conn.transaction('rw', this.conn.groups, async () => {
+      const existing = (await this.conn.groups.toArray()).filter(
+        (g) => g.deletedAt === null && (g.workspaceId ?? '') === (input.workspaceId ?? ''),
+      );
+      if (input.isDefault && existing.some((g) => g.isDefault)) {
+        throw new GroupDefaultConflictError(input.workspaceId);
+      }
+      const sorted = existing.sort((a, b) => (a.position < b.position ? -1 : 1));
+      const last = sorted[sorted.length - 1];
+      const group: TabGroup = {
+        id: newId(),
+        workspaceId: input.workspaceId,
+        name: input.name,
+        colorToken: input.colorToken ?? 'custom',
+        colorHex: input.colorHex,
+        icon: input.icon ?? null,
+        position: positionAfter(last?.position ?? null),
+        collapsed: false,
+        pinned: false,
+        isDefault: input.isDefault ?? false,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      };
+      await this.conn.groups.add(group);
+      return group;
+    });
+  }
+
+  async listGroups(workspaceId: string | null): Promise<TabGroup[]> {
+    const rows = (await this.conn.groups.toArray()).filter(
+      (g) => g.deletedAt === null && (g.workspaceId ?? '') === (workspaceId ?? ''),
+    );
+    return rows.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0));
+  }
+
+  async deleteGroup(id: string): Promise<void> {
+    await this.conn.transaction('rw', this.conn.groups, this.conn.tabs, async () => {
+      await this.conn.groups.delete(id);
+      const orphans = await this.conn.tabs.where('groupId').equals(id).toArray();
+      for (const tab of orphans) {
+        await this.conn.tabs.update(tab.id, { groupId: null, updatedAt: nowMs() });
+      }
+    });
+  }
+
+  async getPreference<T = unknown>(key: string): Promise<T | null> {
+    const row = await this.conn.preferences.get(key);
+    return row ? (row.value as T) : null;
+  }
+
+  async setPreference(key: string, value: unknown): Promise<void> {
+    await this.conn.preferences.put({ key, value: value ?? null, updatedAt: nowMs() });
+  }
+
+  async getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null> {
+    return (await this.conn.documentPreferences.get(documentId)) ?? null;
+  }
+
+  async setDocumentPreferences(prefs: DocumentPreferences): Promise<void> {
+    await this.conn.documentPreferences.put(prefs);
+  }
+}

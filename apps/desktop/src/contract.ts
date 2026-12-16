@@ -1,0 +1,82 @@
+import { z } from 'zod';
+
+const EditorType = z.enum(['rich', 'code', 'plain']);
+
+/**
+ * The IPC allowlist. A method that is not a key here cannot be called from the
+ * renderer, and its arguments are validated before they reach SQLite.
+ */
+export const storeSchemas = {
+  init: z.tuple([]),
+  close: z.tuple([]),
+  listWorkspaces: z.tuple([]),
+  ensureDefaultWorkspace: z.tuple([]),
+  createDocument: z.tuple([
+    z.object({
+      workspaceId: z.string().min(1),
+      title: z.string().max(200).optional(),
+      editorType: EditorType.optional(),
+    }),
+  ]),
+  getDocument: z.tuple([z.string().min(1)]),
+  listDocuments: z.tuple([z.string().min(1)]),
+  saveBody: z.tuple([
+    z.string().min(1),
+    z.object({
+      text: z.string(),
+      richJson: z.string().nullable().optional(),
+      format: z.enum(['text', 'rich']),
+    }),
+    z.number().int().nonnegative(),
+  ]),
+  renameDocument: z.tuple([z.string().min(1), z.string().max(200)]),
+  getActiveSession: z.tuple([]),
+  listTabs: z.tuple([z.string().min(1)]),
+  upsertTab: z.tuple([
+    z.object({
+      id: z.string().optional(),
+      sessionId: z.string().min(1),
+      documentId: z.string().min(1),
+      groupId: z.string().nullable().optional(),
+      position: z.string().optional(),
+      pinned: z.boolean().optional(),
+      editorType: EditorType.optional(),
+      cursorJson: z.string().nullable().optional(),
+      scrollTop: z.number().optional(),
+      dirty: z.boolean().optional(),
+    }),
+  ]),
+  deleteTab: z.tuple([z.string().min(1)]),
+  createGroup: z.tuple([
+    z.object({
+      workspaceId: z.string().nullable(),
+      name: z.string().min(1).max(60),
+      colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+      colorToken: z.string().optional(),
+      icon: z.string().nullable().optional(),
+      isDefault: z.boolean().optional(),
+    }),
+  ]),
+  listGroups: z.tuple([z.string().nullable()]),
+  deleteGroup: z.tuple([z.string().min(1)]),
+  getPreference: z.tuple([z.string().min(1)]),
+  setPreference: z.tuple([z.string().min(1), z.unknown()]),
+  getDocumentPreferences: z.tuple([z.string().min(1)]),
+  setDocumentPreferences: z.tuple([
+    z.object({
+      documentId: z.string().min(1),
+      backgroundJson: z.string().nullable(),
+      fontFamily: z.string().nullable(),
+      fontSizePx: z.number().nullable(),
+      fontColor: z.string().nullable(),
+      lineHeight: z.number().nullable(),
+      editorTheme: z.string().nullable(),
+      wordWrap: z.boolean().nullable(),
+      customJson: z.string(),
+      updatedAt: z.number(),
+    }),
+  ]),
+} as const;
+
+export type StoreMethod = keyof typeof storeSchemas;
+export const STORE_METHODS = Object.keys(storeSchemas) as StoreMethod[];

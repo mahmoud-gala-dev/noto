@@ -1,0 +1,403 @@
+:root {
+  --noto-accent: #2563eb;
+  --noto-radius: 8px;
+  --noto-font: "Segoe UI", "Cairo", system-ui, -apple-system, sans-serif;
+}
+
+html[data-theme='light'] {
+  --noto-bg: #f3f3f3;
+  --noto-surface: #ffffff;
+  --noto-surface-2: #fafafa;
+  --noto-border: #e2e2e2;
+  --noto-text: #1b1b1b;
+  --noto-text-dim: #5f6368;
+  --noto-hover: #ececec;
+  --noto-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+html[data-theme='dark'] {
+  --noto-bg: #1b1b1b;
+  --noto-surface: #202020;
+  --noto-surface-2: #262626;
+  --noto-border: #343434;
+  --noto-text: #f2f2f2;
+  --noto-text-dim: #a0a0a0;
+  --noto-hover: #2e2e2e;
+  --noto-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--noto-font);
+  background: var(--noto-bg);
+  color: var(--noto-text);
+  font-size: 13px;
+}
+
+.noto-app {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  height: 100%;
+  background: var(--noto-bg);
+  color: var(--noto-text);
+}
+
+.noto-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  background: var(--noto-surface);
+  border-block-end: 1px solid var(--noto-border);
+}
+
+.noto-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--noto-accent);
+  min-width: 0;
+}
+
+.noto-name {
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  color: var(--noto-text);
+}
+
+.noto-tagline {
+  color: var(--noto-text-dim);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.noto-menubar {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+.noto-menu {
+  position: relative;
+}
+
+.noto-menu-button,
+.noto-window-controls button {
+  font: inherit;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+
+.noto-menu-button:hover,
+.noto-menu-button.is-open,
+.noto-menu-button:focus-visible {
+  background: var(--noto-hover);
+  outline: none;
+}
+
+.noto-menu-list {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  min-width: 210px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+  box-shadow: var(--noto-shadow);
+}
+
+.noto-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.noto-menu-item:hover:not(:disabled),
+.noto-menu-item:focus-visible:not(:disabled) {
+  background: var(--noto-hover);
+  outline: none;
+}
+
+.noto-menu-item:disabled {
+  color: var(--noto-text-dim);
+  cursor: default;
+}
+
+.noto-menu-check {
+  width: 12px;
+  color: var(--noto-accent);
+}
+
+.noto-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.noto-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--noto-text-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.noto-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.noto-save-unsaved .noto-dot {
+  background: #d97706;
+}
+
+.noto-save-saving .noto-dot {
+  background: var(--noto-accent);
+}
+
+.noto-window-controls {
+  display: flex;
+  gap: 2px;
+}
+
+.noto-window-controls button:hover {
+  background: var(--noto-hover);
+}
+
+.noto-window-controls .is-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.noto-tabbar {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding-inline: 8px;
+  padding-block: 4px 0;
+  background: var(--noto-surface);
+  border-block-end: 1px solid var(--noto-border);
+  overflow-x: auto;
+}
+
+.noto-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  padding-block: 6px;
+  padding-inline: 10px;
+  border: 1px solid transparent;
+  border-start-start-radius: var(--noto-radius);
+  border-start-end-radius: var(--noto-radius);
+  color: var(--noto-text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.noto-tab:hover {
+  background: var(--noto-hover);
+}
+
+.noto-tab.is-active {
+  background: var(--noto-bg);
+  border-color: var(--noto-border);
+  color: var(--noto-text);
+  box-shadow: inset 0 2px 0 var(--noto-accent);
+}
+
+.noto-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noto-tab-dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--noto-accent);
+}
+
+.noto-tab-close,
+.noto-tab-new {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px 5px;
+}
+
+.noto-tab-close:hover,
+.noto-tab-new:hover {
+  background: var(--noto-border);
+}
+
+.noto-tab-new {
+  align-self: center;
+  font-size: 16px;
+  color: var(--noto-text-dim);
+}
+
+.noto-main {
+  min-height: 0;
+  display: flex;
+}
+
+.noto-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--noto-surface);
+}
+
+.noto-title {
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  border-block-end: 1px solid var(--noto-border);
+  padding: 12px 20px;
+}
+
+.noto-title:focus,
+.noto-text:focus {
+  outline: none;
+}
+
+.noto-text {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  font-family: var(--noto-font);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  padding: 16px 20px;
+}
+
+.noto-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--noto-text-dim);
+}
+
+.noto-primary {
+  font: inherit;
+  color: #fff;
+  background: var(--noto-accent);
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.noto-primary:hover {
+  filter: brightness(1.08);
+}
+
+.noto-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 4px;
+  padding-inline: 12px;
+  font-size: 12px;
+  color: var(--noto-text-dim);
+  background: var(--noto-surface);
+  border-block-start: 1px solid var(--noto-border);
+}
+
+.noto-status-right {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.noto-sep {
+  opacity: 0.6;
+}
+
+.noto-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+}
+
+.noto-modal {
+  width: min(420px, 90vw);
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-border);
+  border-radius: 12px;
+  box-shadow: var(--noto-shadow);
+  padding: 20px;
+}
+
+.noto-modal h2 {
+  margin-block: 0 8px;
+  font-size: 16px;
+}
+
+.noto-modal p {
+  color: var(--noto-text-dim);
+  line-height: 1.7;
+}
+
+:focus-visible {
+  outline: 2px solid var(--noto-accent);
+  outline-offset: 2px;
+}
+
+/* Frameless desktop window: the header drags, its controls do not. */
+.noto-header {
+  -webkit-app-region: drag;
+}
+
+.noto-header button,
+.noto-menubar,
+.noto-header-right {
+  -webkit-app-region: no-drag;
+}

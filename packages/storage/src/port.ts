@@ -1,0 +1,92 @@
+import type {
+  DocumentPreferences,
+  DocumentRecord,
+  DocumentSummary,
+  EditorType,
+  Session,
+  Tab,
+  TabGroup,
+  Workspace,
+} from '@noto/shared-types';
+
+export interface NewDocumentInput {
+  workspaceId: string;
+  title?: string;
+  editorType?: EditorType;
+}
+
+export interface BodyInput {
+  text: string;
+  richJson?: string | null;
+  format: 'text' | 'rich';
+}
+
+export interface NewGroupInput {
+  workspaceId: string | null;
+  name: string;
+  colorHex: string;
+  colorToken?: string;
+  icon?: string | null;
+  isDefault?: boolean;
+}
+
+export interface TabInput {
+  id?: string;
+  sessionId: string;
+  documentId: string;
+  groupId?: string | null;
+  position?: string;
+  pinned?: boolean;
+  editorType?: EditorType;
+  cursorJson?: string | null;
+  scrollTop?: number;
+  dirty?: boolean;
+}
+
+/** The whole platform difference between desktop and web, in one interface. */
+export interface StorePort {
+  readonly engine: 'sqlite' | 'dexie';
+  init(): Promise<void>;
+  close(): Promise<void>;
+
+  listWorkspaces(): Promise<Workspace[]>;
+  ensureDefaultWorkspace(): Promise<Workspace>;
+
+  createDocument(input: NewDocumentInput): Promise<DocumentRecord>;
+  getDocument(id: string): Promise<DocumentRecord | null>;
+  listDocuments(workspaceId: string): Promise<DocumentSummary[]>;
+  saveBody(documentId: string, body: BodyInput, expectedRev: number): Promise<DocumentRecord>;
+  renameDocument(id: string, title: string): Promise<DocumentSummary>;
+
+  getActiveSession(): Promise<Session>;
+  listTabs(sessionId: string): Promise<Tab[]>;
+  upsertTab(tab: TabInput): Promise<Tab>;
+  deleteTab(id: string): Promise<void>;
+
+  createGroup(input: NewGroupInput): Promise<TabGroup>;
+  listGroups(workspaceId: string | null): Promise<TabGroup[]>;
+  deleteGroup(id: string): Promise<void>;
+
+  getPreference<T = unknown>(key: string): Promise<T | null>;
+  setPreference(key: string, value: unknown): Promise<void>;
+  getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null>;
+  setDocumentPreferences(prefs: DocumentPreferences): Promise<void>;
+}
+
+export class RevConflictError extends Error {
+  constructor(
+    readonly documentId: string,
+    readonly expected: number,
+    readonly actual: number,
+  ) {
+    super(`revision conflict on ${documentId}: expected ${expected}, stored ${actual}`);
+    this.name = 'RevConflictError';
+  }
+}
+
+export class GroupDefaultConflictError extends Error {
+  constructor(readonly workspaceId: string | null) {
+    super(`a default group already exists for workspace ${workspaceId ?? '(global)'}`);
+    this.name = 'GroupDefaultConflictError';
+  }
+}

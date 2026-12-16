@@ -1,0 +1,19 @@
+{
+  "name": "@noto/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@noto/core": "workspace:*",
+    "@noto/shared-types": "workspace:*",
+    "@noto/storage": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "noto",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build:web": "pnpm --filter @noto/web build",
+    "build:desktop": "pnpm --filter @noto/web build:desktop && pnpm --filter @noto/desktop build",
+    "boot:desktop": "pnpm build:desktop && pnpm --filter @noto/desktop start",
+    "dev:web": "pnpm --filter @noto/web dev"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.9",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

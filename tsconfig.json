@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@noto/shared-types": ["./packages/shared-types/src/index.ts"],
+      "@noto/core": ["./packages/core/src/index.ts"],
+      "@noto/storage": ["./packages/storage/src/index.ts"],
+      "@noto/storage/sqlite": ["./packages/storage/src/sqlite.ts"],
+      "@noto/storage/dexie": ["./packages/storage/src/dexie.ts"],
+      "@noto/i18n": ["./packages/i18n/src/index.ts"],
+      "@noto/ui": ["./packages/ui/src/index.tsx"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*",
+    "packages/*/test/**/*",
+    "apps/*/src/**/*",
+    "tests/**/*",
+    "vitest.config.ts"
+  ]
+}
