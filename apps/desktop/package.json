@@ -5,7 +5,9 @@
   "main": "dist/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "electron ."
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis portable --x64",
+    "dist:dir": "electron-builder --dir --win --x64"
   },
   "dependencies": {
     "@noto/core": "workspace:*",
@@ -15,5 +17,55 @@
   },
   "devDependencies": {
     "electron": "45.7.0"
+  },
+  "build": {
+    "appId": "com.noto.notes",
+    "productName": "NOTO",
+    "copyright": "NOTO",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../apps/web/dist-desktop",
+        "to": "web"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "../../apps/web/public/icon.ico",
+      "artifactName": "NOTO-${version}-${arch}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NOTO"
+    },
+    "portable": {
+      "artifactName": "NOTO-${version}-portable.${ext}"
+    }
   }
 }

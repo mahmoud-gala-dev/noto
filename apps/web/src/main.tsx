@@ -17,3 +17,10 @@ store
   .catch((error: unknown) => {
     root.textContent = `NOTO failed to start: ${String(error)}`;
   });
+
+// The installed app opens with no network: the worker precaches the shell.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register(new URL('sw.js', document.baseURI).href).catch(() => undefined);
+  });
+}

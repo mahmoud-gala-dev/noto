@@ -90,7 +90,12 @@ function createWindow(): BrowserWindow {
 
   window.once('ready-to-show', () => window.show());
 
-  const target = DEV_URL ?? join(__dirname, '../../web/dist-desktop/index.html');
+  // Packaged, the web build lives beside the app in resources/web.
+  const target =
+    DEV_URL ??
+    (app.isPackaged
+      ? join(process.resourcesPath, 'web', 'index.html')
+      : join(__dirname, '../../web/dist-desktop/index.html'));
   if (DEV_URL) void window.loadURL(DEV_URL);
   else void window.loadFile(target);
 
