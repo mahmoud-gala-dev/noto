@@ -18,17 +18,17 @@ export const FONT_FAMILIES = [
 export type FontFamily = (typeof FONT_FAMILIES)[number];
 
 const FONT_STACKS: Record<FontFamily, string> = {
-  System: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  System: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Cairo", sans-serif',
   Cairo: '"Cairo", ui-sans-serif, system-ui, sans-serif',
   Tajawal: '"Tajawal", ui-sans-serif, system-ui, sans-serif',
   Amiri: '"Amiri", "Times New Roman", serif',
   'Noto Naskh Arabic': '"Noto Naskh Arabic", "Amiri", "Times New Roman", serif',
   'Reem Kufi': '"Reem Kufi", "Cairo", ui-sans-serif, system-ui, sans-serif',
-  Inter: '"Inter", ui-sans-serif, system-ui, sans-serif',
-  Lora: '"Lora", Georgia, serif',
-  Serif: 'Georgia, "Times New Roman", serif',
-  'JetBrains Mono': '"JetBrains Mono", ui-monospace, Consolas, monospace',
-  Monospace: 'ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace',
+  Inter: '"Inter", "Cairo", ui-sans-serif, system-ui, sans-serif',
+  Lora: '"Lora", "Noto Naskh Arabic", Georgia, serif',
+  Serif: 'Georgia, "Noto Naskh Arabic", "Times New Roman", serif',
+  'JetBrains Mono': '"JetBrains Mono", "Cairo", ui-monospace, Consolas, monospace',
+  Monospace: 'ui-monospace, "Cascadia Mono", "Cairo", Consolas, "Courier New", monospace',
 };
 
 /** The picker groups the bundled faces so the Arabic and Latin sets are obvious. */

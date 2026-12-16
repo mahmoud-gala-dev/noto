@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { Direction, Locale, Translator } from '@noto/i18n';
 import { TabStrip, type GroupView, type TabView } from './TabStrip';
 import { ContextMenuHost, type ContextMenuState } from './ContextMenuHost';
+import type { ReactNode } from 'react';
 
 export { ContextMenuHost } from './ContextMenuHost';
 export { AppearancePanel } from './AppearancePanel';
 export { AttachmentsPanel } from './AttachmentsPanel';
 export { LibraryPanel } from './LibraryPanel';
+export { Sidebar } from './Sidebar';
+export { QuickControls } from './QuickControls';
+export type { SidebarProps } from './Sidebar';
+export type { QuickControlsProps, DirectionChoice, ThemeChoice } from './QuickControls';
 export { SyncPanel } from './SyncPanel';
 export { RecoveryBanner } from './RecoveryBanner';
 export type { RecoveryBannerProps } from './RecoveryBanner';
@@ -96,6 +101,14 @@ export interface ShellProps {
   rev: number;
   engine: string;
   about: { open: boolean; title: string; body: string; onClose: () => void };
+  /** The folder tree beside the editor. */
+  sidebar: ReactNode;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  /** The text-and-layout popover, placed in the status bar. */
+  quickControls: ReactNode;
+  shortcuts: { open: boolean; onClose: () => void };
+  pwa: { canInstall: boolean; onInstall: () => void; updateReady: boolean; onReload: () => void };
   windowControls?: {
     minimize: () => void;
     maximize: () => void;
@@ -188,6 +201,16 @@ export function Shell(props: ShellProps) {
   return (
     <div className="noto-app" dir={dir} lang={locale}>
       <header className="noto-header">
+        <button
+          type="button"
+          className={`noto-sidebar-toggle${props.sidebarOpen ? ' is-on' : ''}`}
+          onClick={props.onToggleSidebar}
+          aria-pressed={props.sidebarOpen}
+          title={t('shortcuts.sidebar')}
+          aria-label={props.sidebarOpen ? t('sidebar.hide') : t('sidebar.show')}
+        >
+          <span aria-hidden="true">&#9776;</span>
+        </button>
         <div className="noto-brand">
           <LogoMark />
           <span className="noto-name">{t('app.name')}</span>
@@ -246,6 +269,8 @@ export function Shell(props: ShellProps) {
         renameRequestId={props.renameRequestId}
       />
 
+      <div className="noto-body">
+      {props.sidebar}
       <main className="noto-main">
         {props.activeTabId ? (
           <section className="noto-editor" aria-label="Editor" style={props.editorStyle}>
@@ -271,6 +296,16 @@ export function Shell(props: ShellProps) {
           </section>
         )}
       </main>
+      </div>
+
+      {props.pwa.updateReady && (
+        <div className="noto-update" role="status">
+          <span>{t('pwa.update')}</span>
+          <button type="button" className="noto-primary" onClick={props.pwa.onReload}>
+            {t('pwa.reload')}
+          </button>
+        </div>
+      )}
 
       <footer className="noto-status">
         <span>{saveLabel}</span>
@@ -308,6 +343,7 @@ export function Shell(props: ShellProps) {
           <span className="noto-sep" aria-hidden="true">
             ·
           </span>
+          {props.quickControls}
           <span className="noto-zoom" role="group" aria-label={t('action.zoomIn')}>
             <button
               type="button"
@@ -359,6 +395,42 @@ export function Shell(props: ShellProps) {
           {props.notice}
         </div>
       ) : null}
+
+      {props.shortcuts.open && (
+        <div className="noto-modal-backdrop" role="presentation" onClick={props.shortcuts.onClose}>
+          <div
+            className="noto-modal noto-shortcuts"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('shortcuts.title')}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2>{t('shortcuts.title')}</h2>
+            <h3>{t('shortcuts.files')}</h3>
+            <dl>
+              <dt><kbd>Alt</kbd> + <kbd>T</kbd> / <kbd>Ctrl</kbd> + <kbd>T</kbd></dt><dd>{t('shortcuts.newDoc')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>W</kbd> / <kbd>Ctrl</kbd> + <kbd>W</kbd></dt><dd>{t('shortcuts.closeDoc')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></dt><dd>{t('shortcuts.reopenDoc')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>S</kbd> / <kbd>Ctrl</kbd> + <kbd>S</kbd></dt><dd>{t('shortcuts.save')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>9</kbd></dt><dd>{t('shortcuts.switchDoc')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>Tab</kbd></dt><dd>{t('shortcuts.nextDoc')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>B</kbd></dt><dd>{t('shortcuts.sidebar')}</dd>
+            </dl>
+            <h3>{t('shortcuts.view')}</h3>
+            <dl>
+              <dt><kbd>Ctrl</kbd> + <kbd>+</kbd></dt><dd>{t('shortcuts.zoomIn')}</dd>
+              <dt><kbd>Ctrl</kbd> + <kbd>-</kbd></dt><dd>{t('shortcuts.zoomOut')}</dd>
+              <dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>{t('shortcuts.zoomReset')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>A</kbd></dt><dd>{t('shortcuts.quick')}</dd>
+              <dt><kbd>Alt</kbd> + <kbd>R</kbd></dt><dd>{t('shortcuts.direction')}</dd>
+            </dl>
+            <p className="noto-shortcuts-note">{t('shortcuts.note')}</p>
+            <button type="button" className="noto-primary" onClick={props.shortcuts.onClose} autoFocus>
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       {props.about.open && (
         <div className="noto-modal-backdrop" role="presentation" onClick={props.about.onClose}>

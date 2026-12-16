@@ -12,10 +12,13 @@ export interface AttachedFile {
 
 export interface RichEditorHandle {
   insertImage: (attachmentId: string, alt: string) => void;
+  insertFiles: (files: File[]) => void;
 }
 
 export interface RichEditorProps {
   content: RichDocument;
+  /** Changes when the reader zooms; the caret stays in view. */
+  textZoom?: number;
   dir: 'ltr' | 'rtl';
   ariaLabel?: string;
   onChange: (json: RichDocument, markdown: string) => void;
@@ -26,6 +29,8 @@ export interface RichEditorProps {
   /** Turns an attachment id into a URL the editor may render, or null. */
   resolveAttachment?: (attachmentId: string) => string | null;
   onNotice?: (message: string) => void;
+  /** Reads an image off the clipboard and inserts it; offered as a toolbar button. */
+  onPasteImage?: () => void;
   ref?: Ref<RichEditorHandle>;
 }
 
@@ -209,9 +214,16 @@ export function RichEditor(props: RichEditorProps) {
       insertImage: (attachmentId: string, alt: string) => {
         insertNode({ type: 'image', attrs: { attachmentId, alt } });
       },
+      insertFiles: (files: File[]) => {
+        void insertFiles(files);
+      },
     }),
     [],
   );
+
+  useEffect(() => {
+    editor?.commands.scrollIntoView();
+  }, [props.textZoom, editor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -286,6 +298,16 @@ export function RichEditor(props: RichEditorProps) {
         >
           🔗
         </button>
+        {props.onPasteImage && (
+          <button
+            type="button"
+            className="noto-rich-button"
+            title="Screenshot (paste from clipboard)"
+            onClick={() => props.onPasteImage?.()}
+          >
+            &#10697;
+          </button>
+        )}
         <button type="button" className="noto-rich-button" title="Image" onClick={() => fileRef.current?.click()}>
           🖼
         </button>

@@ -3,6 +3,7 @@ import '@noto/ui/styles.css';
 import './fonts.css';
 import { App } from './App';
 import { createStore } from './store';
+import './pwa';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');

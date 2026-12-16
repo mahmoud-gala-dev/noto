@@ -1523,3 +1523,455 @@ body {
   border-color: var(--noto-border);
 }
 .noto-dir-toggle[aria-pressed='true'] { border-color: var(--noto-accent); color: var(--noto-accent); }
+
+
+/* ------------------------------------------------ folder sidebar (tree) --- */
+.noto-body {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+
+.noto-sidebar {
+  flex: 0 0 auto;
+  width: 264px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px;
+  overflow: auto;
+  border-inline-end: 1px solid var(--noto-border);
+  background: var(--noto-surface-2);
+}
+
+.noto-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 6px;
+}
+
+.noto-sidebar-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--noto-text-dim);
+}
+
+.noto-sidebar-hide {
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--noto-text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.noto-sidebar-hide:hover {
+  background: var(--noto-hover);
+  color: var(--noto-text);
+}
+
+.noto-sidebar-workspace {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.noto-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.noto-tree-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.noto-tree-group + .noto-tree-group {
+  margin-top: 6px;
+}
+
+.noto-tree-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.noto-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: start;
+  cursor: pointer;
+  width: 100%;
+  min-width: 0;
+}
+
+.noto-tree-row:hover {
+  background: var(--noto-hover);
+}
+
+.noto-tree-row.is-static {
+  cursor: default;
+}
+
+.noto-tree-row.is-static:hover {
+  background: transparent;
+}
+
+.noto-tree-folder {
+  font-weight: 600;
+}
+
+.noto-tree-file.is-active {
+  background: color-mix(in srgb, var(--noto-accent) 14%, transparent);
+  color: var(--noto-accent);
+}
+
+.noto-tree-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noto-tree-count {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--noto-text-dim);
+}
+
+.noto-tree-icon {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+}
+
+.noto-tree-folder .noto-tree-icon {
+  color: #d9a441;
+}
+
+.noto-tree-file .noto-tree-icon {
+  color: var(--noto-text-dim);
+}
+
+.noto-tree-chevron {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  color: var(--noto-text-dim);
+  transition: transform 120ms ease;
+}
+
+.noto-tree-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.noto-tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px;
+}
+
+.noto-tree-empty {
+  margin: 2px 0 4px;
+  padding-inline-start: 24px;
+  font-size: 12px;
+  color: var(--noto-text-dim);
+}
+
+.noto-tree-add {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--noto-text-dim);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.noto-tree-folder-row:hover .noto-tree-add,
+.noto-tree-add:focus-visible {
+  opacity: 1;
+}
+
+.noto-tree-add:hover {
+  background: var(--noto-hover);
+  color: var(--noto-text);
+}
+
+.noto-sidebar-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-block-start: 1px solid var(--noto-border);
+}
+
+.noto-sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--noto-text-dim);
+  background: transparent;
+  border: 1px dashed var(--noto-border);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.noto-sidebar-action:hover {
+  color: var(--noto-text);
+  background: var(--noto-hover);
+}
+
+.noto-sidebar-draft input {
+  width: 100%;
+  font: inherit;
+  font-size: 13.5px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--noto-accent);
+  background: var(--noto-surface);
+  color: inherit;
+}
+
+.noto-sidebar-toggle {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 5px 8px;
+  margin-inline-end: 4px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--noto-text-dim);
+  cursor: pointer;
+}
+
+.noto-sidebar-toggle:hover,
+.noto-sidebar-toggle.is-on {
+  background: var(--noto-hover);
+  color: var(--noto-text);
+}
+
+/* ---------------------------------------------------- quick controls --- */
+.noto-quick {
+  position: relative;
+  display: inline-flex;
+}
+
+.noto-quick-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--noto-border);
+  border-radius: 6px;
+  padding: 0 8px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.noto-quick-toggle:hover {
+  background: var(--noto-surface-2);
+}
+
+.noto-quick-caret {
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+.noto-quick-panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 80;
+  width: 306px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 14px;
+  background: var(--noto-surface);
+  color: var(--noto-text);
+  border: 1px solid var(--noto-border);
+  border-radius: 12px;
+  box-shadow: var(--noto-shadow);
+}
+
+.noto-quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--noto-text-dim);
+}
+
+.noto-quick-head button {
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  color: var(--noto-text-dim);
+  cursor: pointer;
+}
+
+.noto-quick-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.noto-quick-label {
+  color: var(--noto-text-dim);
+}
+
+.noto-quick-select {
+  font: inherit;
+  font-size: 12.5px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--noto-border);
+  background: var(--noto-surface-2);
+  color: inherit;
+  min-width: 0;
+}
+
+.noto-quick-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--noto-text-dim);
+  font-size: 12px;
+}
+
+.noto-quick-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--noto-surface-2);
+  border: 1px solid var(--noto-border);
+}
+
+.noto-quick-segmented button {
+  font: inherit;
+  font-size: 12px;
+  min-width: 30px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--noto-text-dim);
+  cursor: pointer;
+}
+
+.noto-quick-segmented button[aria-pressed='true'] {
+  background: var(--noto-accent);
+  color: #fff;
+}
+
+/* ------------------------------------------------- update + shortcuts --- */
+.noto-update {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 7px 14px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--noto-accent) 14%, var(--noto-surface));
+  border-block-start: 1px solid var(--noto-border);
+}
+
+.noto-update .noto-primary {
+  padding: 3px 12px;
+  font-size: 12.5px;
+}
+
+.noto-shortcuts {
+  max-width: 560px;
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  overflow: auto;
+  text-align: start;
+}
+
+.noto-shortcuts h3 {
+  margin: 16px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--noto-text-dim);
+}
+
+.noto-shortcuts dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 18px;
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.noto-shortcuts dt {
+  white-space: nowrap;
+  color: var(--noto-text-dim);
+}
+
+.noto-shortcuts dd {
+  margin: 0;
+}
+
+.noto-shortcuts kbd {
+  font-family: var(--noto-mono);
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--noto-border);
+  background: var(--noto-surface-2);
+}
+
+.noto-shortcuts-note {
+  margin: 16px 0;
+  font-size: 12.5px;
+  color: var(--noto-text-dim);
+}

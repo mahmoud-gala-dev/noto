@@ -29,6 +29,8 @@ export interface EditorSelection {
 }
 
 export interface CodeEditorProps {
+  /** Changes when the reader zooms; the caret stays in view. */
+  textZoom?: number;
   value: string;
   onChange: (value: string) => void;
   dir: 'ltr' | 'rtl';
@@ -155,6 +157,13 @@ export function CodeEditor(props: CodeEditorProps) {
       viewRef.current = null;
     };
   }, []);
+
+  // A text-size change reflows every line; keep the caret where the person left it.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'nearest' }) });
+  }, [props.textZoom]);
 
   useEffect(() => {
     const view = viewRef.current;

@@ -36,9 +36,11 @@ import {
   positionBetween,
   positionFirst,
   shortcutIndexToId,
+  resolveShortcut,
   sortTabs,
   type ClosedTabRecord,
 } from '@noto/core';
+import { installAvailable, onInstallAvailable, promptInstall, watchForUpdates } from './pwa';
 import { CodeEditor, RichEditor, type RichEditorHandle } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
 import type {
@@ -67,6 +69,8 @@ import {
   AppearancePanel,
   AttachmentsPanel,
   LibraryPanel,
+  Sidebar,
+  QuickControls,
   SyncPanel,
   RecoveryBanner,
   ConfirmDialog,
@@ -151,6 +155,16 @@ function readTextZoom(): number {
   }
 }
 
+const SIDEBAR_KEY = 'noto.sidebar';
+
+function readSidebarOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) !== 'hidden';
+  } catch {
+    return true;
+  }
+}
+
 function readDirOverride(): DirectionOverride {
   try {
     const raw = window.localStorage.getItem(DIR_KEY);
@@ -222,8 +236,18 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [renameRequestId, setRenameRequestId] = useState<string | null>(null);
 
   const [textZoom, setTextZoom] = useState<number>(readTextZoom);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(readSidebarOpen);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickRequest, setQuickRequest] = useState(0);
+  const [canInstall, setCanInstall] = useState<boolean>(installAvailable);
+  const [updateReady, setUpdateReady] = useState(false);
   const [dirOverride, setDirOverride] = useState<DirectionOverride>(readDirOverride);
   const customJsonRef = useRef<string>('{}');
+  // Declared early so the document helpers can reach them whatever the order.
+  const refreshLibraryRef = useRef<(workspaceId: string) => Promise<void>>(async () => undefined);
+  const attachFileRef = useRef<(file: File) => Promise<{ id: string; filename: string } | null>>(async () => null);
+  const localeRef = useRef<Locale>(locale);
+  localeRef.current = locale;
 
   const t = useMemo(() => createTranslator(locale), [locale]);
   const dir = dirOverride === 'auto' ? directionFor(locale) : dirOverride;
@@ -438,7 +462,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   );
 
   const addDocument = useCallback(
-    async (options: { seed?: boolean; text?: string; title?: string; pinned?: boolean } = {}) => {
+    async (options: { seed?: boolean; text?: string; title?: string; pinned?: boolean; folderId?: string | null } = {}) => {
       const workspaceId = workspaceRef.current;
       const sessionId = sessionRef.current;
       if (!workspaceId || !sessionId) return;
@@ -452,6 +476,10 @@ export function App({ store, platform, windowControls }: AppProps) {
         workspaceId,
         title: options.title ?? t('doc.untitled'),
       });
+      if (options.folderId) {
+        await store.setDocumentFolder(record.id, options.folderId).catch(() => undefined);
+        await refreshLibraryRef.current(workspaceId);
+      }
       const body = options.text ?? (options.seed ? WELCOME : '');
       if (body) {
         record = await store.saveBody(record.id, { text: body, format: 'text' }, record.rev);
@@ -494,6 +522,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     },
     [store],
   );
+  refreshLibraryRef.current = refreshLibrary;
 
   /** Switches the visible library and the tabs that belong to it. */
   const openWorkspace = useCallback(
@@ -990,6 +1019,21 @@ export function App({ store, platform, windowControls }: AppProps) {
   }, [dirOverride]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? 'shown' : 'hidden');
+    } catch {
+      /* private mode: the sidebar still toggles for this session */
+    }
+  }, [sidebarOpen]);
+
+  useEffect(() => onInstallAvailable(setCanInstall), []);
+
+  useEffect(() => {
+    if (platform !== 'web') return;
+    watchForUpdates(() => setUpdateReady(true));
+  }, [platform]);
+
+  useEffect(() => {
     if (!prefLoadedRef.current) return;
     void store.setPreference('ui', { theme, locale, wordWrap });
   }, [theme, locale, wordWrap, store]);
@@ -1000,47 +1044,88 @@ export function App({ store, platform, windowControls }: AppProps) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.ctrlKey || event.metaKey;
-      if (!mod) return;
-      const key = event.key.toLowerCase();
-      if (key === '+' || key === '=') {
-        event.preventDefault();
-        setTextZoom((current) => clampZoom(current + ZOOM_STEP));
-      } else if (key === '-' || key === '_') {
-        event.preventDefault();
-        setTextZoom((current) => clampZoom(current - ZOOM_STEP));
-      } else if (key === '0') {
-        event.preventDefault();
-        setTextZoom(1);
-      } else if (key === 't' && event.shiftKey) {
-        event.preventDefault();
-        void reopenClosed();
-      } else if (key === 't') {
-        event.preventDefault();
-        void addDocument({});
-      } else if (key === 's') {
-        event.preventDefault();
-        saveNow();
-      } else if (key === 'w' && activeTabRef.current) {
-        event.preventDefault();
-        void closeTabById(activeTabRef.current);
-      } else if (key === 'p' && event.shiftKey && activeTabRef.current) {
-        event.preventDefault();
-        void togglePin(activeTabRef.current);
-      } else if (key === 'tab') {
-        event.preventDefault();
-        const next = nextActiveId(tabsRef.current, activeTabRef.current, event.shiftKey ? -1 : 1);
-        if (next) void openTab(next);
-      } else if (/^[1-9]$/.test(key)) {
-        const target = shortcutIndexToId(tabsRef.current, Number(key));
-        if (target) {
+      const hit = resolveShortcut({
+        code: event.code,
+        key: event.key,
+        ctrl: event.ctrlKey,
+        meta: event.metaKey,
+        alt: event.altKey,
+        shift: event.shiftKey,
+      });
+      if (!hit) return;
+      switch (hit.action) {
+        case 'view.zoomIn':
           event.preventDefault();
-          void openTab(target);
+          setTextZoom((current) => clampZoom(current + ZOOM_STEP));
+          break;
+        case 'view.zoomOut':
+          event.preventDefault();
+          setTextZoom((current) => clampZoom(current - ZOOM_STEP));
+          break;
+        case 'view.zoomReset':
+          event.preventDefault();
+          setTextZoom(1);
+          break;
+        case 'view.quick':
+          event.preventDefault();
+          setQuickRequest((current) => current + 1);
+          break;
+        case 'view.direction':
+          event.preventDefault();
+          setDirOverride((current) => {
+            const now = current === 'auto' ? directionFor(localeRef.current) : current;
+            return now === 'rtl' ? 'ltr' : 'rtl';
+          });
+          break;
+        case 'view.sidebar':
+          event.preventDefault();
+          setSidebarOpen((current) => !current);
+          break;
+        case 'document.new':
+          event.preventDefault();
+          void addDocument({});
+          break;
+        case 'document.reopen':
+          event.preventDefault();
+          void reopenClosed();
+          break;
+        case 'document.close':
+          if (activeTabRef.current) {
+            event.preventDefault();
+            void closeTabById(activeTabRef.current);
+          }
+          break;
+        case 'document.save':
+          event.preventDefault();
+          saveNow();
+          break;
+        case 'document.pin':
+          if (activeTabRef.current) {
+            event.preventDefault();
+            void togglePin(activeTabRef.current);
+          }
+          break;
+        case 'tab.next':
+        case 'tab.previous': {
+          event.preventDefault();
+          const next = nextActiveId(tabsRef.current, activeTabRef.current, hit.action === 'tab.previous' ? -1 : 1);
+          if (next) void openTab(next);
+          break;
         }
+        case 'tab.select': {
+          const target = shortcutIndexToId(tabsRef.current, hit.index ?? 1);
+          if (target) {
+            event.preventDefault();
+            void openTab(target);
+          }
+          break;
+        }
+        default:
+          break;
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [addDocument, closeTabById, openTab, reopenClosed, saveNow, togglePin]);
 
   const registry = useMemo(() => {
@@ -1102,6 +1187,26 @@ export function App({ store, platform, windowControls }: AppProps) {
       run: () => { document.execCommand('copy'); } });
     r.register({ id: 'editor.cut', scope: 'editor', titleKey: 'action.cut', enabled: (ctx) => ctx.hasSelection,
       run: () => { document.execCommand('cut'); } });
+    r.register({ id: 'editor.paste', scope: 'editor', titleKey: 'action.paste', enabled: () => true,
+      run: () => { void pasteFromClipboard(); } });
+    r.register({ id: 'editor.pasteImage', scope: 'editor', titleKey: 'action.pasteImage', enabled: () => true,
+      run: () => { void pasteImageFromClipboard(); } });
+    r.register({ id: 'editor.undo', scope: 'editor', titleKey: 'action.undo', enabled: () => true,
+      run: () => { document.execCommand('undo'); } });
+    r.register({ id: 'editor.redo', scope: 'editor', titleKey: 'action.redo', enabled: () => true,
+      run: () => { document.execCommand('redo'); } });
+    r.register({ id: 'editor.copyMarkdown', scope: 'editor', titleKey: 'action.copyMarkdown', enabled: () => true,
+      run: () => { void navigator.clipboard.writeText(textRef.current).then(() => setNotice(t('notice.copied'))).catch(() => undefined); } });
+    r.register({ id: 'editor.bigger', scope: 'editor', titleKey: 'action.zoomIn', enabled: () => true,
+      run: () => setTextZoom((current) => clampZoom(current + ZOOM_STEP)) });
+    r.register({ id: 'editor.smaller', scope: 'editor', titleKey: 'action.zoomOut', enabled: () => true,
+      run: () => setTextZoom((current) => clampZoom(current - ZOOM_STEP)) });
+    r.register({ id: 'editor.quick', scope: 'editor', titleKey: 'quick.title', enabled: () => true,
+      run: () => setQuickRequest((current) => current + 1) });
+    r.register({ id: 'editor.direction', scope: 'editor', titleKey: 'action.flipDirection', enabled: () => true,
+      run: () => setDirOverride((current) => (current === 'rtl' ? 'ltr' : 'rtl')) });
+    r.register({ id: 'editor.sidebar', scope: 'editor', titleKey: 'sidebar.title', enabled: () => true,
+      run: () => setSidebarOpen((current) => !current) });
     return r;
   }, [closeMany, closeTabById, deleteGroup, duplicateTab, moveTabToGroup, resolvedTheme, togglePin, updateGroup]);
 
@@ -1209,6 +1314,50 @@ export function App({ store, platform, windowControls }: AppProps) {
     };
     setMenu({ x, y, items: registry.menu('tabGroup', ctx), onSelect: (id) => void registry.run(id, ctx) });
   }, [registry]);
+
+  /** Clipboard text into whichever editor has focus, else appended to the end. */
+  const pasteFromClipboard = useCallback(async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) return;
+      const active = document.activeElement as HTMLElement | null;
+      const inEditor = active?.closest('.noto-rich-content, .cm-content');
+      if (inEditor) {
+        document.execCommand('insertText', false, text);
+        return;
+      }
+      const next = textRef.current ? `${textRef.current}\n${text}` : text;
+      textRef.current = next;
+      setText(next);
+      setSaveState('unsaved');
+      scheduleSave();
+    } catch {
+      setNotice(t('notice.clipboardRefused'));
+    }
+  }, [scheduleSave, t]);
+
+  /** A screenshot on the clipboard becomes an attachment and lands in the document. */
+  const pasteImageFromClipboard = useCallback(async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((candidate) => candidate.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const extension = type.split('/')[1] ?? 'png';
+        const file = new File([blob], `screenshot-${Date.now()}.${extension}`, { type });
+        const attached = await attachFileRef.current(file);
+        if (attached) {
+          richEditorRef.current?.insertImage(attached.id, attached.filename);
+          setNotice(t('notice.imageAdded'));
+        }
+        return;
+      }
+      setNotice(t('notice.noImage'));
+    } catch {
+      setNotice(t('notice.clipboardRefused'));
+    }
+  }, [t]);
 
   const openEditorMenu = useCallback((x: number, y: number) => {
     const selection = window.getSelection();
@@ -1691,6 +1840,13 @@ export function App({ store, platform, windowControls }: AppProps) {
             checked: locale === 'ar',
             onSelect: () => setLocale('ar'),
           },
+          {
+            id: 'sidebar',
+            label: t('sidebar.title'),
+            checked: sidebarOpen,
+            onSelect: () => setSidebarOpen((current) => !current),
+          },
+          { id: 'shortcuts', label: t('action.shortcuts'), onSelect: () => setShortcutsOpen(true) },
           { id: 'zoom-in', label: t('action.zoomIn'), onSelect: () => setTextZoom((z) => clampZoom(z + ZOOM_STEP)) },
           { id: 'zoom-out', label: t('action.zoomOut'), onSelect: () => setTextZoom((z) => clampZoom(z - ZOOM_STEP)) },
           { id: 'zoom-reset', label: t('action.zoomReset'), onSelect: () => setTextZoom(1) },
@@ -1717,10 +1873,19 @@ export function App({ store, platform, windowControls }: AppProps) {
       {
         id: 'help',
         label: t('menu.help'),
-        items: [{ id: 'about', label: t('about.title'), onSelect: () => setAboutOpen(true) }],
+        items: [
+          { id: 'shortcuts', label: t('action.shortcuts'), onSelect: () => setShortcutsOpen(true) },
+          {
+            id: 'install',
+            label: t('pwa.install'),
+            disabled: !canInstall,
+            onSelect: () => void promptInstall(),
+          },
+          { id: 'about', label: t('about.title'), onSelect: () => setAboutOpen(true) },
+        ],
       },
     ],
-    [activeTab, addDocument, canReopen, dirOverride, locale, reopenClosed, saveNow, switchEditorType, t, theme, wordWrap],
+    [activeTab, addDocument, canReopen, dirOverride, locale, reopenClosed, saveNow, sidebarOpen, switchEditorType, t, theme, wordWrap],
   );
 
   const tabViews: TabView[] = tabs.map((tab) => ({
@@ -1805,6 +1970,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     },
     [attachments, objectUrlFor, store, t],
   );
+  attachFileRef.current = attachFile;
 
   const resolveAttachment = useCallback((id: string): string | null => mediaUrlsRef.current.get(id) ?? null, []);
 
@@ -2111,12 +2277,14 @@ export function App({ store, platform, windowControls }: AppProps) {
           <RichEditor
             ref={richEditorRef}
             onAttachFile={attachFile}
+            onPasteImage={() => void pasteImageFromClipboard()}
             resolveAttachment={resolveAttachment}
             onNotice={(message) => setNotice(message)}
             key={`${activeTab.id}:${editorKey}`}
             documentKey={`${activeTab.id}:${editorKey}`}
             content={richRef.current ?? markdownToRich(text)}
             dir={dir}
+            textZoom={textZoom}
             ariaLabel="Rich document text"
             onChange={(json, markdown) => {
               richRef.current = json;
@@ -2149,6 +2317,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             initialSelection={activeTab.cursor}
             initialScrollTop={activeTab.cursor?.scrollTop ?? 0}
             dir={dir}
+            textZoom={textZoom}
             dark={resolvedTheme === 'dark' || appearanceStyle.darkSurface}
             wordWrap={wordWrap}
             ariaLabel="Document text"
@@ -2164,6 +2333,51 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       saveState={saveState}
       syncPending={syncPending}
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={() => setSidebarOpen((current) => !current)}
+      sidebar={
+        sidebarOpen ? (
+          <Sidebar
+            t={t}
+            workspaces={workspaces}
+            activeWorkspaceId={activeWorkspaceId}
+            folders={folders}
+            documents={workspaceDocs}
+            activeDocumentId={activeTab?.documentId ?? null}
+            onSwitchWorkspace={(id) => {
+              if (id !== activeWorkspaceId) void openWorkspace(id);
+            }}
+            onOpenDocument={(id) => void openDocumentById(id)}
+            onCreateDocument={(folderId) => void addDocument({ folderId })}
+            onCreateFolder={(name, parentId) => void createFolder(name, parentId)}
+            onRenameFolder={(id, name) => void renameFolderById(id, name)}
+            onHide={() => setSidebarOpen(false)}
+          />
+        ) : null
+      }
+      quickControls={
+        <QuickControls
+          t={t}
+          openRequest={quickRequest}
+          typography={appearance.typography}
+          onChangeTypography={(patch) => updateAppearance({ typography: patch })}
+          zoom={textZoom}
+          onZoomIn={() => setTextZoom((z) => clampZoom(z + ZOOM_STEP))}
+          onZoomOut={() => setTextZoom((z) => clampZoom(z - ZOOM_STEP))}
+          onZoomReset={() => setTextZoom(1)}
+          dirOverride={dirOverride}
+          onSetDirection={setDirOverride}
+          theme={theme}
+          onSetTheme={setTheme}
+        />
+      }
+      shortcuts={{ open: shortcutsOpen, onClose: () => setShortcutsOpen(false) }}
+      pwa={{
+        canInstall,
+        onInstall: () => void promptInstall(),
+        updateReady,
+        onReload: () => window.location.reload(),
+      }}
       textZoom={textZoom}
       dirOverride={dirOverride}
       onZoomIn={() => setTextZoom((z) => clampZoom(z + ZOOM_STEP))}
