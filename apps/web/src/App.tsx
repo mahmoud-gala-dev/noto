@@ -2141,7 +2141,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       platform={platform}
       menus={menus}
       tabs={tabViews}
-      groups={groups}
+      groups={[]}
       theme={resolvedTheme}
       activeTabId={activeTabId}
       canReopen={canReopen}
