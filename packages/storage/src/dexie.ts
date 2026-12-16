@@ -6,6 +6,10 @@ import type {
   Attachment,
   Folder,
   JournalEntry,
+  SyncDevice,
+  SyncEntity,
+  SyncOperation,
+  SyncOperationStatus,
   DocumentRecord,
   DocumentSummary,
   Session,
@@ -44,6 +48,8 @@ class NotoDexie extends Dexie {
   documentPreferences!: Table<DocumentPreferences, string>;
   folders!: Table<Folder, string>;
   editJournal!: Table<JournalEntry, string>;
+  syncDevices!: Table<SyncDevice, string>;
+  syncOperations!: Table<SyncOperation, string>;
   attachments!: Table<Attachment, string>;
   attachmentBytes!: Table<{ attachmentId: string; bytes: Uint8Array }, string>;
 
@@ -61,6 +67,10 @@ class NotoDexie extends Dexie {
       documentPreferences: 'documentId',
     });
     this.version(4).stores({ editJournal: 'documentId' });
+    this.version(5).stores({
+      syncDevices: 'id',
+      syncOperations: 'id, status, createdAt',
+    });
     this.version(3).stores({
       folders: 'id, workspaceId, parentId, position',
       documents: 'id, workspaceId, folderId, updatedAt',
@@ -79,6 +89,7 @@ class NotoDexie extends Dexie {
 export class DexieStore implements StorePort {
   readonly engine = 'dexie' as const;
   private db: NotoDexie | null = null;
+  private deviceId: string | null = null;
 
   constructor(private readonly name = 'noto') {}
 
@@ -92,6 +103,7 @@ export class DexieStore implements StorePort {
     const db = new NotoDexie(this.name);
     await db.open();
     this.db = db;
+    await this.ensureSyncDevice({ name: 'This device', platform: 'web' });
   }
 
   async close(): Promise<void> {
@@ -120,6 +132,7 @@ export class DexieStore implements StorePort {
       deletedAt: null,
     };
     await this.conn.workspaces.add(workspace);
+    await this.enqueue('workspace', workspace.id, 'upsert');
     return workspace;
   }
 
@@ -177,6 +190,7 @@ export class DexieStore implements StorePort {
       deletedAt: null,
     };
     await this.conn.folders.add(folder);
+    await this.enqueue('folder', folder.id, 'upsert');
     return folder;
   }
 
@@ -210,7 +224,9 @@ export class DexieStore implements StorePort {
     const docs = await this.conn.documents.where('folderId').equals(id).toArray();
     for (const doc of docs) {
       await this.conn.documents.put({ ...doc, folderId: null, updatedAt: nowMs() });
+      await this.enqueue('document', doc.id, 'upsert', null, { folderId: null });
     }
+    await this.enqueue('folder', id, 'delete');
   }
 
   async setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary> {
@@ -218,6 +234,7 @@ export class DexieStore implements StorePort {
     if (!row) throw new Error(`document not found: ${documentId}`);
     const next = { ...row, folderId, updatedAt: nowMs() };
     await this.conn.documents.put(next);
+    await this.enqueue('document', documentId, 'upsert', null, { folderId });
     return next;
   }
 
@@ -250,6 +267,7 @@ export class DexieStore implements StorePort {
       await this.conn.documents.add(summary);
       await this.conn.bodies.add(body);
     });
+    await this.enqueue('document', summary.id, 'upsert', null, { workspaceId: summary.workspaceId });
     return { ...summary, body };
   }
 
@@ -283,6 +301,7 @@ export class DexieStore implements StorePort {
       });
       await this.conn.documents.update(documentId, { rev: doc.rev + 1, updatedAt: now });
     });
+    await this.enqueue('document_body', documentId, 'upsert', expectedRev, { rev: expectedRev + 1 });
     const record = await this.getDocument(documentId);
     if (!record) throw new Error(`document vanished during save: ${documentId}`);
     return record;
@@ -293,6 +312,7 @@ export class DexieStore implements StorePort {
     await this.conn.documents.update(id, { title, updatedAt: now });
     const doc = await this.conn.documents.get(id);
     if (!doc) throw new Error(`document not found: ${id}`);
+    await this.enqueue('document', id, 'upsert', null, { title });
     return doc;
   }
 
@@ -426,6 +446,87 @@ export class DexieStore implements StorePort {
     await this.conn.preferences.put({ key, value: value ?? null, updatedAt: nowMs() });
   }
 
+  async ensureSyncDevice(input: { name: string; platform: 'web' | 'windows' }): Promise<SyncDevice> {
+    const existing = (await this.conn.syncDevices.toArray()).sort((a, b) => a.createdAt - b.createdAt)[0];
+    if (existing) {
+      this.deviceId = existing.id;
+      return existing;
+    }
+    const device: SyncDevice = {
+      id: newId(),
+      name: input.name,
+      platform: input.platform,
+      lastSeenAt: nowMs(),
+      createdAt: nowMs(),
+    };
+    await this.conn.syncDevices.add(device);
+    this.deviceId = device.id;
+    return device;
+  }
+
+  /** Appended after the change itself; the same transaction where one exists. */
+  private async enqueue(
+    entity: SyncEntity,
+    entityId: string,
+    op: 'upsert' | 'delete',
+    baseRev: number | null = null,
+    payload: unknown = null,
+  ): Promise<void> {
+    if (!this.deviceId) return;
+    await this.conn.syncOperations.add({
+      id: newId(),
+      deviceId: this.deviceId,
+      entity,
+      entityId,
+      op,
+      baseRev,
+      payloadJson: payload === null ? null : JSON.stringify(payload),
+      status: 'pending',
+      error: null,
+      createdAt: nowMs(),
+    });
+  }
+
+  async enqueueSyncOperation(input: {
+    entity: SyncEntity;
+    entityId: string;
+    op: 'upsert' | 'delete';
+    baseRev?: number | null;
+    payload?: unknown;
+  }): Promise<SyncOperation> {
+    if (!this.deviceId) throw new Error('no sync device registered');
+    const operation: SyncOperation = {
+      id: newId(),
+      deviceId: this.deviceId,
+      entity: input.entity,
+      entityId: input.entityId,
+      op: input.op,
+      baseRev: input.baseRev ?? null,
+      payloadJson: input.payload === undefined ? null : JSON.stringify(input.payload),
+      status: 'pending',
+      error: null,
+      createdAt: nowMs(),
+    };
+    await this.conn.syncOperations.add(operation);
+    return operation;
+  }
+
+  async listSyncOperations(status?: SyncOperationStatus): Promise<SyncOperation[]> {
+    const rows = await this.conn.syncOperations.toArray();
+    return rows
+      .filter((row) => (status ? row.status === status : true))
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  async markSyncOperation(id: string, status: SyncOperationStatus, error: string | null = null): Promise<void> {
+    await this.conn.syncOperations.update(id, { status, error });
+  }
+
+  async countPendingSyncOperations(): Promise<number> {
+    const rows = await this.conn.syncOperations.toArray();
+    return rows.filter((row) => row.status === 'pending' || row.status === 'failed').length;
+  }
+
   async writeJournal(entry: JournalEntry): Promise<void> {
     await this.conn.editJournal.put(entry);
   }
@@ -455,6 +556,7 @@ export class DexieStore implements StorePort {
       await this.conn.attachments.put(record);
       await this.conn.attachmentBytes.put({ attachmentId: record.id, bytes: input.bytes });
     });
+    await this.enqueue('attachment', record.id, 'upsert');
     return record;
   }
 
@@ -473,6 +575,7 @@ export class DexieStore implements StorePort {
       await this.conn.attachments.delete(id);
       await this.conn.attachmentBytes.delete(id);
     });
+    await this.enqueue('attachment', id, 'delete');
   }
 
   async getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null> {
@@ -481,5 +584,6 @@ export class DexieStore implements StorePort {
 
   async setDocumentPreferences(prefs: DocumentPreferences): Promise<void> {
     await this.conn.documentPreferences.put(prefs);
+    await this.enqueue('document_preferences', prefs.documentId, 'upsert');
   }
 }

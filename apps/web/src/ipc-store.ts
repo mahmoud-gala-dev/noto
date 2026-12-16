@@ -2,6 +2,10 @@ import type {
   Attachment,
   Folder,
   JournalEntry,
+  SyncDevice,
+  SyncEntity,
+  SyncOperation,
+  SyncOperationStatus,
   DocumentPreferences,
   DocumentRecord,
   DocumentSummary,
@@ -148,6 +152,32 @@ export class IpcStore implements StorePort {
 
   setPreference(key: string, value: unknown): Promise<void> {
     return this.call('setPreference', key, value);
+  }
+
+  ensureSyncDevice(input: { name: string; platform: 'web' | 'windows' }): Promise<SyncDevice> {
+    return this.call('ensureSyncDevice', input);
+  }
+
+  enqueueSyncOperation(input: {
+    entity: SyncEntity;
+    entityId: string;
+    op: 'upsert' | 'delete';
+    baseRev?: number | null;
+    payload?: unknown;
+  }): Promise<SyncOperation> {
+    return this.call('enqueueSyncOperation', input);
+  }
+
+  listSyncOperations(status?: SyncOperationStatus): Promise<SyncOperation[]> {
+    return this.call('listSyncOperations', status ?? null);
+  }
+
+  markSyncOperation(id: string, status: SyncOperationStatus, error: string | null = null): Promise<void> {
+    return this.call('markSyncOperation', id, status, error);
+  }
+
+  countPendingSyncOperations(): Promise<number> {
+    return this.call('countPendingSyncOperations');
   }
 
   writeJournal(entry: JournalEntry): Promise<void> {

@@ -259,6 +259,32 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(await store.getDocument(doc.id)).not.toBeNull();
     });
 
+    it('queues a sync operation for each change, and none for a rejected one', async () => {
+      const device = await store.ensureSyncDevice({ name: 'Test device', platform: 'web' });
+      const workspace = await store.ensureDefaultWorkspace();
+      const doc = await store.createDocument({ workspaceId: workspace.id });
+      await store.saveBody(doc.id, { text: 'hello', format: 'text' }, 1);
+
+      const operations = (await store.listSyncOperations()).filter((operation) => operation.entityId === doc.id);
+      expect(operations.some((operation) => operation.entity === 'document' && operation.op === 'upsert')).toBe(true);
+      const bodyOperation = operations.find((operation) => operation.entity === 'document_body');
+      expect(bodyOperation?.baseRev).toBe(1);
+      expect(bodyOperation?.deviceId).toBe(device.id);
+      expect(bodyOperation?.status).toBe('pending');
+
+      const queued = (await store.listSyncOperations()).length;
+      await expect(store.saveBody(doc.id, { text: 'stale', format: 'text' }, 1)).rejects.toThrow();
+      expect((await store.listSyncOperations()).length).toBe(queued);
+
+      const pending = await store.listSyncOperations('pending');
+      expect(pending.length).toBeGreaterThan(0);
+      const before = await store.countPendingSyncOperations();
+      await store.markSyncOperation(pending[0]?.id ?? '', 'acked');
+      expect(await store.countPendingSyncOperations()).toBe(before - 1);
+      await store.markSyncOperation(pending[1]?.id ?? '', 'failed', 'offline');
+      expect((await store.listSyncOperations('failed')).some((operation) => operation.error === 'offline')).toBe(true);
+    });
+
     it('keeps a journal entry until the save that clears it', async () => {
       const workspace = await store.ensureDefaultWorkspace();
       const doc = await store.createDocument({ workspaceId: workspace.id });

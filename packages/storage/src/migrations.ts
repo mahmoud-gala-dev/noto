@@ -173,7 +173,32 @@ CREATE TABLE IF NOT EXISTS attachment_bytes (
 );
 `;
 
+const V4 = `
+CREATE TABLE IF NOT EXISTS sync_devices (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  platform     TEXT NOT NULL CHECK (platform IN ('web','windows')),
+  last_seen_at INTEGER,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_operations (
+  id           TEXT PRIMARY KEY,
+  device_id    TEXT NOT NULL REFERENCES sync_devices(id) ON DELETE CASCADE,
+  entity       TEXT NOT NULL CHECK (entity IN ('workspace','folder','document','document_body','document_preferences','tab_group','attachment')),
+  entity_id    TEXT NOT NULL,
+  op           TEXT NOT NULL CHECK (op IN ('upsert','delete')),
+  base_rev     INTEGER,
+  payload_json TEXT CHECK (payload_json IS NULL OR json_valid(payload_json)),
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','acked','failed')),
+  error        TEXT,
+  created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_sync_ops_pending ON sync_operations(status, created_at) WHERE status IN ('pending','failed');
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: '0001_initial', sql: V1 },
   { version: 2, name: '0002_attachment_bytes', sql: V2 },
+  { version: 3, name: '0003_sync_outbox', sql: V4 },
 ];

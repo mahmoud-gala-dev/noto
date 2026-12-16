@@ -1304,3 +1304,7 @@ body {
   display: flex;
   gap: 8px;
 }
+
+.noto-sync-pending {
+  color: var(--noto-accent);
+}

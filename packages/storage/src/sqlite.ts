@@ -26,7 +26,15 @@ import {
   type StorePort,
   type TabInput,
 } from './port.js';
-import type { Attachment, Folder, JournalEntry } from '@noto/shared-types';
+import type {
+  Attachment,
+  Folder,
+  JournalEntry,
+  SyncDevice,
+  SyncEntity,
+  SyncOperation,
+  SyncOperationStatus,
+} from '@noto/shared-types';
 
 type Row = Record<string, unknown>;
 
@@ -124,6 +132,7 @@ const asPreferences = (r: Row): DocumentPreferences => ({
 export class SqliteStore implements StorePort {
   readonly engine = 'sqlite' as const;
   private db: DatabaseSync | null = null;
+  private deviceId: string | null = null;
 
   constructor(private readonly path: string) {}
 
@@ -165,6 +174,7 @@ export class SqliteStore implements StorePort {
       }
     }
     this.db = db;
+    await this.ensureSyncDevice({ name: 'This device', platform: 'windows' });
   }
 
   async close(): Promise<void> {
@@ -234,6 +244,7 @@ export class SqliteStore implements StorePort {
          VALUES (?, ?, NULL, ?, '{}', ?, ?)`,
       )
       .run(workspace.id, workspace.name, workspace.position, now, now);
+    this.enqueue('workspace', workspace.id, 'upsert');
     return workspace;
   }
 
@@ -294,6 +305,7 @@ export class SqliteStore implements StorePort {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(folder.id, folder.workspaceId, folder.parentId, folder.name, folder.position, now, now);
+    this.enqueue('folder', folder.id, 'upsert');
     return folder;
   }
 
@@ -343,12 +355,14 @@ export class SqliteStore implements StorePort {
   }
 
   async deleteFolder(id: string): Promise<void> {
+    this.enqueue('folder', id, 'delete');
     const now = nowMs();
     this.conn.prepare('UPDATE documents SET folder_id = NULL, updated_at = ? WHERE folder_id = ?').run(now, id);
     this.conn.prepare('UPDATE folders SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
   }
 
   async setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary> {
+    this.enqueue('document', documentId, 'upsert', null, { folderId });
     this.conn
       .prepare('UPDATE documents SET folder_id = ?, updated_at = ? WHERE id = ?')
       .run(folderId, nowMs(), documentId);
@@ -383,6 +397,7 @@ export class SqliteStore implements StorePort {
            VALUES (?, ?, NULL, ?, ?, NULL, 1, 'clean', 0, 0, ?, ?, ?, NULL)`,
         )
         .run(id, input.workspaceId, summary.title, summary.editorType, now, now, now);
+      this.enqueue('document', id, 'upsert', null, { workspaceId: input.workspaceId });
       this.conn
         .prepare(
           `INSERT INTO document_bodies (document_id, body_text, body_rich_json, format, rich_stale, updated_at)
@@ -452,12 +467,15 @@ export class SqliteStore implements StorePort {
         .prepare("UPDATE documents SET rev = rev + 1, updated_at = ?, body_state = 'clean' WHERE id = ?")
         .run(now, documentId);
     });
+    // Only after the write commits: a rejected save must leave no queue entry.
+    this.enqueue('document_body', documentId, 'upsert', expectedRev, { rev: expectedRev + 1 });
     const record = await this.getDocument(documentId);
     if (!record) throw new Error(`document vanished during save: ${documentId}`);
     return record;
   }
 
   async renameDocument(id: string, title: string): Promise<DocumentSummary> {
+    this.enqueue('document', id, 'upsert', null, { title });
     const now = nowMs();
     this.conn.prepare('UPDATE documents SET title = ?, updated_at = ? WHERE id = ?').run(title, now, id);
     const row = this.conn.prepare('SELECT * FROM documents WHERE id = ?').get(id) as Row | undefined;
@@ -678,6 +696,119 @@ export class SqliteStore implements StorePort {
       .run(key, JSON.stringify(value ?? null), nowMs());
   }
 
+  async ensureSyncDevice(input: { name: string; platform: 'web' | 'windows' }): Promise<SyncDevice> {
+    const existing = this.conn.prepare('SELECT * FROM sync_devices ORDER BY created_at LIMIT 1').get() as Row | undefined;
+    if (existing) {
+      this.deviceId = String(existing.id);
+      return {
+        id: String(existing.id),
+        name: String(existing.name),
+        platform: String(existing.platform) as SyncDevice['platform'],
+        lastSeenAt: existing.last_seen_at === null || existing.last_seen_at === undefined ? null : Number(existing.last_seen_at),
+        createdAt: Number(existing.created_at),
+      };
+    }
+    const device: SyncDevice = {
+      id: newId(),
+      name: input.name,
+      platform: input.platform,
+      lastSeenAt: nowMs(),
+      createdAt: nowMs(),
+    };
+    this.conn
+      .prepare('INSERT INTO sync_devices (id, name, platform, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(device.id, device.name, device.platform, device.lastSeenAt, device.createdAt);
+    this.deviceId = device.id;
+    return device;
+  }
+
+  /** Called from every mutation, inside the same transaction as the change. */
+  private enqueue(
+    entity: SyncEntity,
+    entityId: string,
+    op: 'upsert' | 'delete',
+    baseRev: number | null = null,
+    payload: unknown = null,
+  ): void {
+    if (!this.deviceId) return;
+    this.conn
+      .prepare(
+        `INSERT INTO sync_operations (id, device_id, entity, entity_id, op, base_rev, payload_json, status, error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?)`,
+      )
+      .run(newId(), this.deviceId, entity, entityId, op, baseRev, payload === null ? null : JSON.stringify(payload), nowMs());
+  }
+
+  async enqueueSyncOperation(input: {
+    entity: SyncEntity;
+    entityId: string;
+    op: 'upsert' | 'delete';
+    baseRev?: number | null;
+    payload?: unknown;
+  }): Promise<SyncOperation> {
+    const id = newId();
+    const now = nowMs();
+    if (!this.deviceId) throw new Error('no sync device registered');
+    this.conn
+      .prepare(
+        `INSERT INTO sync_operations (id, device_id, entity, entity_id, op, base_rev, payload_json, status, error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, ?)`,
+      )
+      .run(
+        id,
+        this.deviceId,
+        input.entity,
+        input.entityId,
+        input.op,
+        input.baseRev ?? null,
+        input.payload === undefined ? null : JSON.stringify(input.payload),
+        now,
+      );
+    return {
+      id,
+      deviceId: this.deviceId,
+      entity: input.entity,
+      entityId: input.entityId,
+      op: input.op,
+      baseRev: input.baseRev ?? null,
+      payloadJson: input.payload === undefined ? null : JSON.stringify(input.payload),
+      status: 'pending',
+      error: null,
+      createdAt: now,
+    };
+  }
+
+  async listSyncOperations(status?: SyncOperationStatus): Promise<SyncOperation[]> {
+    const rows = (
+      status
+        ? this.conn.prepare('SELECT * FROM sync_operations WHERE status = ? ORDER BY created_at, id').all(status)
+        : this.conn.prepare('SELECT * FROM sync_operations ORDER BY created_at, id').all()
+    ) as Row[];
+    return rows.map((row) => ({
+      id: String(row.id),
+      deviceId: String(row.device_id),
+      entity: String(row.entity) as SyncEntity,
+      entityId: String(row.entity_id),
+      op: String(row.op) as 'upsert' | 'delete',
+      baseRev: row.base_rev === null || row.base_rev === undefined ? null : Number(row.base_rev),
+      payloadJson: (row.payload_json as string | null) ?? null,
+      status: String(row.status) as SyncOperationStatus,
+      error: (row.error as string | null) ?? null,
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  async markSyncOperation(id: string, status: SyncOperationStatus, error: string | null = null): Promise<void> {
+    this.conn.prepare('UPDATE sync_operations SET status = ?, error = ? WHERE id = ?').run(status, error, id);
+  }
+
+  async countPendingSyncOperations(): Promise<number> {
+    const row = this.conn
+      .prepare("SELECT COUNT(*) AS n FROM sync_operations WHERE status IN ('pending','failed')")
+      .get() as Row | undefined;
+    return Number(row?.n ?? 0);
+  }
+
   async writeJournal(entry: JournalEntry): Promise<void> {
     // The journal from the Phase 0 schema is append-only: one row per write,
     // read back as the newest row per document.
@@ -741,6 +872,7 @@ export class SqliteStore implements StorePort {
       db.exec('ROLLBACK');
       throw error;
     }
+    this.enqueue('attachment', id, 'upsert');
     return record;
   }
 
@@ -770,6 +902,7 @@ export class SqliteStore implements StorePort {
   }
 
   async deleteAttachment(id: string): Promise<void> {
+    this.enqueue('attachment', id, 'delete');
     this.conn.prepare('DELETE FROM attachments WHERE id = ?').run(id);
   }
 
@@ -781,6 +914,7 @@ export class SqliteStore implements StorePort {
   }
 
   async setDocumentPreferences(prefs: DocumentPreferences): Promise<void> {
+    this.enqueue('document_preferences', prefs.documentId, 'upsert');
     this.conn
       .prepare(
         `INSERT INTO document_preferences (document_id, background_json, font_family, font_size_px, font_weight,

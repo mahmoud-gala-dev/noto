@@ -80,6 +80,7 @@ export interface ShellProps {
   title: string;
   onTitleChange: (value: string) => void;
   saveState: SaveState;
+  syncPending?: number;
   wordCount: number;
   lineCount: number;
   rev: number;
@@ -282,6 +283,11 @@ export function Shell(props: ShellProps) {
           {t('status.rev')} {props.rev}
         </span>
         <span className="noto-status-right">
+          {typeof props.syncPending === 'number' && props.syncPending > 0 && (
+            <span className="noto-sync-pending" data-sync-pending={props.syncPending}>
+              {t('status.pendingSync', { count: props.syncPending })}
+            </span>
+          )}
           <span>{t('status.local')}</span>
           <span className="noto-sep" aria-hidden="true">
             ·

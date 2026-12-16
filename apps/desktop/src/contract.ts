@@ -88,6 +88,23 @@ export const storeSchemas = {
   deleteGroup: z.tuple([z.string().min(1)]),
   getPreference: z.tuple([z.string().min(1)]),
   setPreference: z.tuple([z.string().min(1), z.unknown()]),
+  ensureSyncDevice: z.tuple([z.object({ name: z.string().min(1).max(80), platform: z.enum(['web', 'windows']) })]),
+  enqueueSyncOperation: z.tuple([
+    z.object({
+      entity: z.enum(['workspace', 'folder', 'document', 'document_body', 'document_preferences', 'tab_group', 'attachment']),
+      entityId: z.string().min(1),
+      op: z.enum(['upsert', 'delete']),
+      baseRev: z.number().int().nonnegative().nullable().optional(),
+      payload: z.unknown().optional(),
+    }),
+  ]),
+  listSyncOperations: z.tuple([z.enum(['pending', 'sent', 'acked', 'failed']).nullable()]),
+  markSyncOperation: z.tuple([
+    z.string().min(1),
+    z.enum(['pending', 'sent', 'acked', 'failed']),
+    z.string().nullable(),
+  ]),
+  countPendingSyncOperations: z.tuple([]),
   writeJournal: z.tuple([
     z.object({
       documentId: z.string().min(1),

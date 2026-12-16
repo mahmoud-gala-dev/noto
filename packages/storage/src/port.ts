@@ -1,6 +1,10 @@
 import type {
   Attachment,
   JournalEntry,
+  SyncDevice,
+  SyncEntity,
+  SyncOperation,
+  SyncOperationStatus,
   Folder,
   DocumentPreferences,
   DocumentRecord,
@@ -112,6 +116,18 @@ export interface StorePort {
 
   getPreference<T = unknown>(key: string): Promise<T | null>;
   setPreference(key: string, value: unknown): Promise<void>;
+  ensureSyncDevice(input: { name: string; platform: 'web' | 'windows' }): Promise<SyncDevice>;
+  enqueueSyncOperation(input: {
+    entity: SyncEntity;
+    entityId: string;
+    op: 'upsert' | 'delete';
+    baseRev?: number | null;
+    payload?: unknown;
+  }): Promise<SyncOperation>;
+  listSyncOperations(status?: SyncOperationStatus): Promise<SyncOperation[]>;
+  markSyncOperation(id: string, status: SyncOperationStatus, error?: string | null): Promise<void>;
+  countPendingSyncOperations(): Promise<number>;
+
   writeJournal(entry: JournalEntry): Promise<void>;
   listJournal(): Promise<JournalEntry[]>;
   clearJournal(documentId: string): Promise<void>;

@@ -129,6 +129,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [recovery, setRecovery] = useState<JournalEntry[]>([]);
+  const [syncPending, setSyncPending] = useState(0);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -250,6 +251,10 @@ export function App({ store, platform, windowControls }: AppProps) {
       setRev(record.rev);
       setSaveState('saved');
       void store.clearJournal(record.id).catch(() => undefined);
+      void store
+        .countPendingSyncOperations()
+        .then(setSyncPending)
+        .catch(() => undefined);
       setTabsAndRef(
         tabsRef.current.map((tab) =>
           tab.id === activeTabRef.current ? { ...tab, title: record.title, dirty: false } : tab,
@@ -855,6 +860,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         prefLoadedRef.current = true;
         await openWorkspace(chosen.id);
         if (cancelled) return;
+        void store.countPendingSyncOperations().then(setSyncPending).catch(() => undefined);
         setReady(true);
         return;
       } catch (error) {
@@ -1586,6 +1592,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         scheduleSave();
       }}
       saveState={saveState}
+      syncPending={syncPending}
       wordCount={wordCount}
       lineCount={lineCount}
       rev={rev}

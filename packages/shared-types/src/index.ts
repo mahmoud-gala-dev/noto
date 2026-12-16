@@ -138,3 +138,37 @@ export interface JournalEntry {
   format: 'text' | 'rich';
   updatedAt: EpochMs;
 }
+
+export type SyncEntity =
+  | 'workspace'
+  | 'folder'
+  | 'document'
+  | 'document_body'
+  | 'document_preferences'
+  | 'tab_group'
+  | 'attachment';
+
+export type SyncOperationStatus = 'pending' | 'sent' | 'acked' | 'failed';
+
+export interface SyncDevice {
+  id: Id;
+  name: string;
+  platform: 'web' | 'windows';
+  lastSeenAt: EpochMs | null;
+  createdAt: EpochMs;
+}
+
+/** One local change waiting to reach the server. Appended in the same
+ *  transaction as the change itself, so the queue cannot disagree with the data. */
+export interface SyncOperation {
+  id: Id;
+  deviceId: Id;
+  entity: SyncEntity;
+  entityId: Id;
+  op: 'upsert' | 'delete';
+  baseRev: number | null;
+  payloadJson: string | null;
+  status: SyncOperationStatus;
+  error: string | null;
+  createdAt: EpochMs;
+}
