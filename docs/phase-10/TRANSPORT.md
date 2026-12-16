@@ -47,7 +47,25 @@ A conflict is never silently dropped and never retried in a loop.
 document at 200 MB, enforced by `fitsBudget` before the bytes are read, and the Files and
 media panel shows `x of 200.0 MB used` from the stored attachment sizes.
 
+## The pull and merge path
+
+`mergeRemote` takes what this device holds and what another device pushed, and
+returns the documents to write plus the ones a person has to settle:
+
+| case | outcome |
+| --- | --- |
+| document unknown here | added with the remote text and revision |
+| remote revision newer, no local edits | remote text applied, revision moves |
+| remote revision newer, local edits pending | **conflict**, local text untouched |
+| same text on both sides | revision moves, nothing to decide |
+| remote revision at or below ours | ignored, so a repeated pull is harmless |
+
+`resolveConflict` settles one conflict with three choices: `mine` keeps this
+device's text, `theirs` takes the other device's, `both` keeps this device's text
+first and the other device's after a horizontal rule. Every choice returns the
+base revision the next push should carry.
+
 ## What is not done
 
 - The real transport: blocked on the Supabase project URL and anon key.
-- The pull/apply path, the conflict resolution UI, the auth screens.
+- The conflict UI, the auth screens, the attachment upload queue.

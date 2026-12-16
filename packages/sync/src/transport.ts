@@ -17,6 +17,8 @@ export interface RemoteOperation {
   baseRev: number | null;
   payload: unknown;
   createdAt: number;
+  /** Set on operations the server hands back from a pull. */
+  serverRev?: number;
 }
 
 export interface PushResult {
