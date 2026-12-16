@@ -7,6 +7,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_TOTAL_ATTACHMENT_BYTES,
   fitsBudget,
+  formatBytes,
   appearanceToStored,
   appearanceToStyle,
   fitRichDocument,
@@ -48,7 +49,7 @@ import type {
   Workspace,
 } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { mergeRemote, readSyncConfig, resolveConflict, type MergeConflict } from '@noto/sync';
+import { mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, type MergeConflict } from '@noto/sync';
 import {
   conflictForPanel,
   connectErrorMessage,
@@ -145,6 +146,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [syncSettings, setSyncSettings] = useState<SyncSettings | null>(() => loadSyncSettings());
   const [syncConflicts, setSyncConflicts] = useState<MergeConflict[]>([]);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncUploaded, setSyncUploaded] = useState<string[]>([]);
+  const [syncUploadStatus, setSyncUploadStatus] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -1214,6 +1217,49 @@ export function App({ store, platform, windowControls }: AppProps) {
     [applyResolvedBody, syncConflicts, t],
   );
 
+  /**
+   * Runs the real upload planner and uploader against a stand-in port, so the caps
+   * and the progress reporting are exercised before a backend exists.
+   */
+  const simulateUploads = useCallback(async () => {
+    const document = docRef.current;
+    if (!document) {
+      setSyncUploadStatus(t('sync.needDocument'));
+      return;
+    }
+    const candidates = attachments.map((attachment) => ({
+      id: attachment.id,
+      documentId: document.id,
+      filename: attachment.filename,
+      byteSize: attachment.byteSize,
+    }));
+    const plan = planAttachmentUploads(candidates, 0, {
+      perFileBytes: MAX_ATTACHMENT_BYTES,
+      perDocumentBytes: MAX_TOTAL_ATTACHMENT_BYTES,
+    });
+    if (plan.refused.length > 0) {
+      setSyncUploadStatus(t('sync.uploadRefused', { count: String(plan.refused.length) }));
+    }
+    if (plan.ready.length > 0) {
+      // Show the first file before the uploader starts, so a slow file never looks
+      // like nothing happened.
+      setSyncUploadStatus(
+        t('sync.uploading', { done: '0', total: String(plan.ready.length), name: plan.ready[0].filename }),
+      );
+    }
+    const report = await runAttachmentUploads(
+      plan,
+      { upload: async () => new Promise((resolve) => setTimeout(resolve, 220)) },
+      (progress) => setSyncUploadStatus(t('sync.uploading', { done: String(progress.completed), total: String(progress.total), name: progress.filename })),
+    );
+    setSyncUploaded((current) => [...new Set([...current, ...report.uploaded])]);
+    setSyncUploadStatus(
+      report.failed.length > 0
+        ? t('sync.uploadFailed', { count: String(report.failed.length) })
+        : t('sync.uploadDone', { count: String(report.uploaded.length) }),
+    );
+  }, [attachments, t]);
+
   const menus: MenuGroup[] = useMemo(
     () => [
       {
@@ -1630,6 +1676,14 @@ export function App({ store, platform, windowControls }: AppProps) {
             pending={syncPending}
             conflicts={syncConflicts.map(conflictForPanel)}
             notice={syncNotice}
+            attachments={attachments.map((attachment) => ({
+              id: attachment.id,
+              filename: attachment.filename,
+              size: formatBytes(attachment.byteSize),
+            }))}
+            uploadedCount={syncUploaded.length}
+            uploadStatus={syncUploadStatus}
+            onSimulateUpload={() => void simulateUploads()}
             onConnect={connectSync}
             onDisconnect={disconnectSync}
             onSimulate={simulateSecondDevice}

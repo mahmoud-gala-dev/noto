@@ -370,6 +370,43 @@ body {
   gap: 6px;
 }
 
+.noto-sync-uploads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.noto-sync-upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.noto-sync-upload-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+}
+
+.noto-sync-upload-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noto-sync-upload-size {
+  color: var(--noto-text-dim);
+  flex: none;
+}
+
 .noto-group-tabs {
   display: contents;
 }

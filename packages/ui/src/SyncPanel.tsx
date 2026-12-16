@@ -11,6 +11,12 @@ export interface SyncConflictView {
   deviceId: string;
 }
 
+export interface SyncAttachmentView {
+  id: string;
+  filename: string;
+  size: string;
+}
+
 export interface SyncPanelProps {
   t: Translator;
   configured: boolean;
@@ -18,6 +24,10 @@ export interface SyncPanelProps {
   pending: number;
   conflicts: SyncConflictView[];
   notice: string | null;
+  attachments: SyncAttachmentView[];
+  uploadedCount: number;
+  uploadStatus: string | null;
+  onSimulateUpload: () => void;
   onConnect: (url: string, key: string) => void;
   onDisconnect: () => void;
   onSimulate: () => void;
@@ -144,6 +154,37 @@ export function SyncPanel(props: SyncPanelProps) {
           {t('sync.simulate')}
         </button>
       ) : null}
+
+      <div className="noto-sync-uploads">
+        <strong>{t('sync.uploads')}</strong>
+        {props.attachments.length === 0 ? (
+          <p className="noto-sync-empty">{t('sync.noUploads')}</p>
+        ) : (
+          <>
+            <p className="noto-sync-pending" data-sync-uploaded={props.uploadedCount}>
+              {t('sync.uploadedOf', { done: String(props.uploadedCount), total: String(props.attachments.length) })}
+            </p>
+            <ul className="noto-sync-upload-list">
+              {props.attachments.map((attachment) => (
+                <li key={attachment.id} className="noto-sync-upload-row" data-upload-id={attachment.id}>
+                  <span className="noto-sync-upload-name">{attachment.filename}</span>
+                  <span className="noto-sync-upload-size">{attachment.size}</span>
+                </li>
+              ))}
+            </ul>
+            {!configured ? (
+              <button type="button" className="noto-sync-secondary" data-sync-simulate-upload="true" onClick={props.onSimulateUpload}>
+                {t('sync.simulateUpload')}
+              </button>
+            ) : null}
+          </>
+        )}
+        {props.uploadStatus ? (
+          <p className="noto-sync-notice" role="status" data-sync-upload-status={props.uploadStatus}>
+            {props.uploadStatus}
+          </p>
+        ) : null}
+      </div>
     </aside>
   );
 }
