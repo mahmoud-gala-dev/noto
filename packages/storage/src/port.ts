@@ -30,6 +30,16 @@ export interface NewGroupInput {
   isDefault?: boolean;
 }
 
+export interface GroupPatch {
+  name?: string;
+  colorHex?: string;
+  colorToken?: string;
+  icon?: string | null;
+  position?: string;
+  collapsed?: boolean;
+  pinned?: boolean;
+}
+
 export interface TabInput {
   id?: string;
   sessionId: string;
@@ -64,6 +74,7 @@ export interface StorePort {
   deleteTab(id: string): Promise<void>;
 
   createGroup(input: NewGroupInput): Promise<TabGroup>;
+  updateGroup(id: string, patch: GroupPatch): Promise<TabGroup>;
   listGroups(workspaceId: string | null): Promise<TabGroup[]>;
   deleteGroup(id: string): Promise<void>;
 

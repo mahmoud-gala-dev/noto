@@ -15,6 +15,7 @@ import {
   RevConflictError,
   type BodyInput,
   type NewDocumentInput,
+  type GroupPatch,
   type NewGroupInput,
   type StorePort,
   type TabInput,
@@ -261,6 +262,25 @@ export class DexieStore implements StorePort {
       await this.conn.groups.add(group);
       return group;
     });
+  }
+
+  async updateGroup(id: string, patch: GroupPatch): Promise<TabGroup> {
+    const now = nowMs();
+    const current = await this.conn.groups.get(id);
+    if (!current) throw new Error(`group not found: ${id}`);
+    const next: TabGroup = {
+      ...current,
+      name: patch.name ?? current.name,
+      colorHex: patch.colorHex ?? current.colorHex,
+      colorToken: patch.colorToken ?? current.colorToken,
+      icon: patch.icon === undefined ? current.icon : patch.icon,
+      position: patch.position ?? current.position,
+      collapsed: patch.collapsed ?? current.collapsed,
+      pinned: patch.pinned ?? current.pinned,
+      updatedAt: now,
+    };
+    await this.conn.groups.put(next);
+    return next;
   }
 
   async listGroups(workspaceId: string | null): Promise<TabGroup[]> {

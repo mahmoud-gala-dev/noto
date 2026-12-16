@@ -172,6 +172,31 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(await store.getDocument(doc.id)).not.toBeNull();
     });
 
+    it('updates a group in place and keeps its tabs attached', async () => {
+      const workspace = await store.ensureDefaultWorkspace();
+      const session = await store.getActiveSession();
+      const doc = await store.createDocument({ workspaceId: workspace.id });
+      const group = await store.createGroup({ workspaceId: workspace.id, name: 'Work', colorHex: '#2563eb' });
+      const tab = await store.upsertTab({ sessionId: session.id, documentId: doc.id, groupId: group.id });
+      const updated = await store.updateGroup(group.id, {
+        name: 'Deep work',
+        colorHex: '#7c3aed',
+        colorToken: 'purple',
+        icon: 'briefcase',
+        collapsed: true,
+      });
+      expect(updated.name).toBe('Deep work');
+      expect(updated.colorHex).toBe('#7c3aed');
+      expect(updated.icon).toBe('briefcase');
+      expect(updated.collapsed).toBe(true);
+      const groups = await store.listGroups(workspace.id);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]!.name).toBe('Deep work');
+      const tabs = await store.listTabs(session.id);
+      expect(tabs[0]!.id).toBe(tab.id);
+      expect(tabs[0]!.groupId).toBe(group.id);
+    });
+
     it('round-trips a user preference and returns null for a missing key', async () => {
       expect(await store.getPreference('theme')).toBeNull();
       await store.setPreference('theme', { mode: 'dark', accent: '#2563eb' });

@@ -16,6 +16,7 @@ import {
   RevConflictError,
   type BodyInput,
   type NewDocumentInput,
+  type GroupPatch,
   type NewGroupInput,
   type StorePort,
   type TabInput,
@@ -452,6 +453,43 @@ export class SqliteStore implements StorePort {
           now,
         );
       return group;
+    });
+  }
+
+  async updateGroup(id: string, patch: GroupPatch): Promise<TabGroup> {
+    const now = nowMs();
+    return this.tx(() => {
+      const row = this.conn.prepare('SELECT * FROM tab_groups WHERE id = ?').get(id) as Row | undefined;
+      if (!row) throw new Error(`group not found: ${id}`);
+      const current = asGroup(row);
+      const next: TabGroup = {
+        ...current,
+        name: patch.name ?? current.name,
+        colorHex: patch.colorHex ?? current.colorHex,
+        colorToken: patch.colorToken ?? current.colorToken,
+        icon: patch.icon === undefined ? current.icon : patch.icon,
+        position: patch.position ?? current.position,
+        collapsed: patch.collapsed ?? current.collapsed,
+        pinned: patch.pinned ?? current.pinned,
+        updatedAt: now,
+      };
+      this.conn
+        .prepare(
+          `UPDATE tab_groups SET name = ?, color_hex = ?, color_token = ?, icon = ?, position = ?,
+             collapsed = ?, pinned = ?, updated_at = ? WHERE id = ?`,
+        )
+        .run(
+          next.name,
+          next.colorHex,
+          next.colorToken,
+          next.icon,
+          next.position,
+          int(next.collapsed),
+          int(next.pinned),
+          now,
+          id,
+        );
+      return next;
     });
   }
 

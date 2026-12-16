@@ -57,6 +57,18 @@ export const storeSchemas = {
       isDefault: z.boolean().optional(),
     }),
   ]),
+  updateGroup: z.tuple([
+    z.string().min(1),
+    z.object({
+      name: z.string().min(1).max(60).optional(),
+      colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      colorToken: z.string().optional(),
+      icon: z.string().nullable().optional(),
+      position: z.string().optional(),
+      collapsed: z.boolean().optional(),
+      pinned: z.boolean().optional(),
+    }),
+  ]),
   listGroups: z.tuple([z.string().nullable()]),
   deleteGroup: z.tuple([z.string().min(1)]),
   getPreference: z.tuple([z.string().min(1)]),

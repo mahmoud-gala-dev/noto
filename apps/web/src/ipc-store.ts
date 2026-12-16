@@ -9,6 +9,7 @@ import type {
 } from '@noto/shared-types';
 import type {
   BodyInput,
+  GroupPatch,
   NewDocumentInput,
   NewGroupInput,
   StorePort,
@@ -85,6 +86,10 @@ export class IpcStore implements StorePort {
 
   createGroup(input: NewGroupInput): Promise<TabGroup> {
     return this.call('createGroup', input);
+  }
+
+  updateGroup(id: string, patch: GroupPatch): Promise<TabGroup> {
+    return this.call('updateGroup', id, patch);
   }
 
   listGroups(workspaceId: string | null): Promise<TabGroup[]> {
