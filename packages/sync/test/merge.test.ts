@@ -72,6 +72,11 @@ describe('resolveConflict', () => {
     expect(resolution.keepLocal).toBe(false);
   });
 
+  it('names the other device instead of its id when the backend supplies a name', () => {
+    const named = mergeRemote([local({ dirty: true })], [change({ deviceId: 'uuid-1', deviceName: 'Kitchen laptop' })]);
+    expect(named.conflicts[0].deviceId).toBe('Kitchen laptop');
+  });
+
   it('keeps both, local first, when the person picks both', () => {
     const resolution = resolveConflict(conflict, 'both');
     expect(resolution.body).toBe('local text\n\n---\n\nremote text');

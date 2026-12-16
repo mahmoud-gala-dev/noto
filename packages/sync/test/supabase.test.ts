@@ -152,6 +152,7 @@ describe('SupabaseTransport', () => {
 
   it('pulls operations after a cursor and returns the newest one as the next cursor', async () => {
     const { impl } = fakeFetch([
+      (call) => (call.url.includes('noto_devices?select=id,name') ? json([{ id: 'device-2', name: 'Kitchen laptop' }]) : null),
       () =>
         json([
           {
@@ -170,7 +171,7 @@ describe('SupabaseTransport', () => {
     const transport = new SupabaseTransport(config, session, impl);
     const result = await transport.pull('11');
     expect(result.cursor).toBe('12');
-    expect(result.operations[0]).toMatchObject({ id: 'op-2', entityId: 'doc-1', serverRev: 12, baseRev: 4 });
+    expect(result.operations[0]).toMatchObject({ id: 'op-2', entityId: 'doc-1', serverRev: 12, baseRev: 4, deviceName: 'Kitchen laptop' });
   });
 
   it('sends the anon key and the session token on every request', async () => {

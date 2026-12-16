@@ -18,6 +18,8 @@ export interface RemoteChange {
   body?: string;
   serverRev: number;
   deviceId: string;
+  /** A readable device name when the backend supplied one. */
+  deviceName?: string;
   updatedAt: string;
 }
 
@@ -60,6 +62,7 @@ export function toRemoteChanges(operations: RemoteOperation[]): RemoteChange[] {
     }
     next.serverRev = Math.max(next.serverRev, operation.serverRev ?? 0);
     next.deviceId = operation.deviceId;
+    if (operation.deviceName) next.deviceName = operation.deviceName;
     next.updatedAt = new Date(operation.createdAt).toISOString();
     byDocument.set(operation.entityId, next);
   }
@@ -114,7 +117,7 @@ export function mergeRemote(local: LocalDocumentState[], changes: RemoteChange[]
       remoteBody: nextBody,
       localRev: current.revision,
       remoteRev: change.serverRev,
-      deviceId: change.deviceId,
+      deviceId: change.deviceName ?? change.deviceId,
       updatedAt: change.updatedAt,
     });
   }

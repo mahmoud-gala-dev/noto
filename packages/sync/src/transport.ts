@@ -19,6 +19,8 @@ export interface RemoteOperation {
   createdAt: number;
   /** Set on operations the server hands back from a pull. */
   serverRev?: number;
+  /** The name of the device that wrote it, when the backend knows it. */
+  deviceName?: string;
 }
 
 export interface PushResult {

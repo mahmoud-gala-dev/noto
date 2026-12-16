@@ -42,6 +42,29 @@ class FakeOutbox implements OutboxPort {
 }
 
 describe('sync engine', () => {
+  it('keeps the queue when the network is down and drains it when it returns', async () => {
+    const outbox = new FakeOutbox();
+    outbox.add({ entity: 'document_body', entityId: 'doc-1', baseRev: 1, payloadJson: '{"rev":2,"text":"offline text"}' });
+
+    const offline = {
+      name: 'offline',
+      push: async () => {
+        throw new Error('network unreachable');
+      },
+      pull: async () => ({ operations: [], cursor: null }),
+    };
+    const first = await new SyncEngine(offline, outbox).drain();
+    expect(first.accepted).toBe(0);
+    expect(first.failed[0].message).toContain('network unreachable');
+    expect(outbox.rows[0].status).toBe('failed');
+    expect(outbox.rows[0].payloadJson).toContain('offline text');
+
+    const second = await new SyncEngine(new MemoryTransport(), outbox).drain();
+    expect(second.accepted).toBe(1);
+    expect(second.pendingAfter).toBe(0);
+    expect(outbox.rows[0].status).toBe('acked');
+  });
+
   it('drains the queue and marks what the server accepted', async () => {
     const outbox = new FakeOutbox();
     outbox.add({ entity: 'workspace', entityId: 'ws-1' });

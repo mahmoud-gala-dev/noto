@@ -1,9 +1,8 @@
 # Phase 10 - cloud synchronization
 
-**Status: partial.** Everything that does not need a network is built and proven on
-the live site. The real Supabase transport is not, because the project URL and anon
-key have not arrived. `docs/phase-10/schema.sql` is ready for the project's SQL
-editor and has not been run.
+**Status: the sync chain is proven end to end on the live site against the real
+Supabase project** (ref cdlsixuxdoovlvauircm). `docs/phase-10/schema.sql` and
+`docs/phase-10/checks.sql` have both run clean in the project's SQL editor.
 
 ## What is built
 
@@ -70,9 +69,39 @@ then "2 of 2 uploaded." and "Uploaded 2 file(s)."
 Arabic: the same panel in RTL puts the panel on the left, mirrors every heading and
 button, and keeps the URL field reading left to right. Verified live with a screenshot.
 
+## End to end, on the live site
+
+Driven through the cloud browser, signed in with the vault item, on
+https://mahmoud-gala-dev.github.io/noto/:
+
+| step | what happened |
+| --- | --- |
+| connect | panel switched to "Connected to https://cdlsixuxdoovlvauircm.supabase.co." |
+| sign in | "Signed in as noto-test-...@mailinator.com." (vault fill, password never handled) |
+| push | "Pushed 2 change(s). 0 still waiting."; a direct read of `noto_bodies` showed the row |
+| second device | a second browser lease with a fresh profile, same account, Pull now: "Restored 1 document(s) from your other device." |
+| conflict | other device wrote a newer revision, then a push here: one conflict, three choices, both texts previewed |
+| resolution | Keep both, then Push now: server row ended at rev 10 holding both texts |
+
+Four bugs the run exposed, all fixed: the outbox queued a body change without the
+text; a body push against a missing server row reported a fake conflict; the merge
+trusted the tab's dirty flag, which autosave clears before the text is published, so
+an incoming change could overwrite unsaved words (it now asks the outbox); and the
+installed app kept serving a stale bundle after a deploy because the shell came from
+the HTTP cache (the worker now fetches the shell with `cache: 'no-store'`).
+
 ## Not done
 
 - The real transport, and the refused-request proof that needs a real project.
 - Attachment bytes are queued, planned and reported, but the port they go through is a
   stand-in: nothing is uploaded to a server yet.
-- Auth beyond storing a validated config: no sign-in, no session, no token refresh.
+- Token refresh: a session that expires needs a fresh sign-in; there is no silent
+  refresh loop yet.
+- Attachment bytes still go through a stand-in port: metadata and caps are real, the
+  upload to the bucket is not wired.
+- Offline drain is proven at the engine level (a transport that throws leaves the row
+  failed with the reason, and the next drain acks it) rather than on the live site,
+  because the cloud browser has no offline switch and the local harness cannot hold
+  the vault login.
+- The test document used for the end-to-end run still holds duplicated text from the
+  repeated pushes; it is a test account's document, not real data.

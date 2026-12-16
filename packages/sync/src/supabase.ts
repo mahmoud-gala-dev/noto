@@ -305,6 +305,18 @@ export class SupabaseTransport implements SyncTransport {
     );
     if (!response.ok) throw new Error(`pull failed (${response.status})`);
     const rows = (await response.json()) as OperationRow[];
+
+    // Device ids are uuids; a person needs a name. One small read, and only when
+    // something actually came back.
+    const names = new Map<string, string>();
+    if (rows.length > 0) {
+      const devices = await this.rest('noto_devices?select=id,name');
+      if (devices.ok) {
+        for (const device of (await devices.json()) as { id: string; name: string }[]) {
+          names.set(device.id, device.name);
+        }
+      }
+    }
     const operations: RemoteOperation[] = rows.map((row) => ({
       id: row.client_op_id,
       deviceId: row.device_id,
@@ -315,6 +327,7 @@ export class SupabaseTransport implements SyncTransport {
       payload: row.payload,
       createdAt: Date.parse(row.created_at),
       serverRev: row.server_rev,
+      deviceName: names.get(row.device_id),
     }));
     const last = rows.length > 0 ? String(rows[rows.length - 1].server_rev) : cursor;
     return { operations, cursor: last };
