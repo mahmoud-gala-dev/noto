@@ -1,5 +1,6 @@
 :root {
   --noto-accent: #2563eb;
+  --noto-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --noto-radius: 8px;
   --noto-font: "Segoe UI", "Cairo", system-ui, -apple-system, sans-serif;
 }
@@ -35,6 +36,7 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  overflow: hidden;
 }
 
 body {
@@ -47,6 +49,7 @@ body {
 .noto-app {
   display: grid;
   grid-template-rows: auto auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   background: var(--noto-bg);
   color: var(--noto-text);
@@ -54,6 +57,7 @@ body {
 
 .noto-header {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 16px;
   padding-block: 6px;
@@ -202,18 +206,32 @@ body {
   color: #fff;
 }
 
+.noto-tabbar-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  background: var(--noto-surface);
+  border-block-end: 1px solid var(--noto-border);
+}
+
 .noto-tabbar {
   display: flex;
   align-items: stretch;
   gap: 4px;
   padding-inline: 8px;
   padding-block: 4px 0;
-  background: var(--noto-surface);
-  border-block-end: 1px solid var(--noto-border);
   overflow-x: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+
+.noto-tabbar::-webkit-scrollbar {
+  height: 6px;
 }
 
 .noto-tab {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -277,6 +295,7 @@ body {
 
 .noto-main {
   min-height: 0;
+  min-width: 0;
   display: flex;
 }
 
@@ -304,17 +323,18 @@ body {
   outline: none;
 }
 
-.noto-text {
+.noto-code-editor {
   flex: 1;
   min-height: 0;
-  resize: none;
-  font-family: var(--noto-font);
-  font-size: 14px;
-  line-height: 1.7;
-  color: var(--noto-text);
-  background: transparent;
-  border: 0;
-  padding: 16px 20px;
+  overflow: hidden;
+}
+
+.noto-code-editor .cm-editor {
+  height: 100%;
+}
+
+.noto-code-editor .cm-editor.cm-focused {
+  outline: none;
 }
 
 .noto-empty {
@@ -400,4 +420,167 @@ body {
 .noto-menubar,
 .noto-header-right {
   -webkit-app-region: no-drag;
+}
+
+.noto-tab.is-dragging {
+  opacity: 0.55;
+}
+
+.noto-tab.is-drop-before::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -3px;
+  inset-block: 4px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--noto-accent);
+}
+
+.noto-tab-pin {
+  font-size: 9px;
+  line-height: 1;
+}
+
+.noto-tab-rename {
+  font: inherit;
+  color: var(--noto-text);
+  background: var(--noto-surface-2);
+  border: 1px solid var(--noto-accent);
+  border-radius: 4px;
+  padding: 1px 4px;
+  width: 130px;
+}
+
+.noto-tabbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 6px;
+  border-inline-start: 1px solid var(--noto-border);
+  flex: 0 0 auto;
+}
+
+.noto-tab-list-button {
+  align-self: center;
+  font: inherit;
+  color: var(--noto-text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.noto-tab-list-button:hover {
+  background: var(--noto-hover);
+  color: var(--noto-text);
+}
+
+.noto-tab-list {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 8px;
+  width: min(360px, 90vw);
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+  box-shadow: var(--noto-shadow);
+  padding: 8px;
+}
+
+.noto-tab-list-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--noto-text-dim);
+  padding-block-end: 6px;
+}
+
+.noto-tab-list-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.noto-tab-list-rows li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.noto-tab-list-row {
+  flex: 1;
+  font: inherit;
+  text-align: start;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noto-tab-list-row:hover {
+  background: var(--noto-hover);
+}
+
+.noto-tab-list-row .is-current {
+  font-weight: 600;
+  color: var(--noto-accent);
+}
+
+.noto-tab-list-action {
+  font: inherit;
+  color: var(--noto-text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.noto-tab-list-action:hover {
+  background: var(--noto-hover);
+  color: var(--noto-text);
+}
+
+.noto-tab-list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-block-start: 1px solid var(--noto-border);
+  margin-block-start: 6px;
+  padding-block-start: 6px;
+}
+
+.noto-tab-list-command {
+  font: inherit;
+  font-size: 12px;
+  color: var(--noto-text);
+  background: var(--noto-surface-2);
+  border: 1px solid var(--noto-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.noto-tab-list-command:disabled {
+  color: var(--noto-text-dim);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.noto-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

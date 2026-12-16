@@ -28,6 +28,7 @@ const en: Catalogue = {
   'status.saving': 'Saving…',
   'status.unsaved': 'Unsaved changes',
   'status.words': 'words',
+  'status.lines': 'lines',
   'status.rev': 'rev',
   'status.local': 'Local only',
   'status.engine': 'Storage',
@@ -36,6 +37,16 @@ const en: Catalogue = {
   'about.title': 'About NOTO',
   'about.body': 'NOTO is a local-first notes, rich text and code editor. Phase 1 foundation: documents, tabs, storage on desktop and web.',
   'doc.untitled': 'Untitled',
+  'action.tabList': 'Tabs',
+  'action.pin': 'Pin tab',
+  'action.unpin': 'Unpin tab',
+  'action.pinned': 'pinned tabs',
+  'action.closeOthers': 'Close other tabs',
+  'action.closeToRight': 'Close tabs to the right',
+  'action.reopenClosed': 'Reopen closed tab',
+  'action.rename': 'Rename',
+  'action.duplicate': 'Duplicate',
+  'action.wordWrap': 'Word wrap',
 };
 
 const ar: Catalogue = {
@@ -56,6 +67,7 @@ const ar: Catalogue = {
   'status.saving': 'بيتحفظ…',
   'status.unsaved': 'تغييرات غير محفوظة',
   'status.words': 'كلمة',
+  'status.lines': 'سطر',
   'status.rev': 'نسخة',
   'status.local': 'محلي فقط',
   'status.engine': 'التخزين',
@@ -64,6 +76,16 @@ const ar: Catalogue = {
   'about.title': 'عن نوتو',
   'about.body': 'نوتو محرر ملاحظات ونصوص غنية وكود، شغال محلياً. مرحلة ١: المستندات والتبويبات والتخزين على الديسكتوب والويب.',
   'doc.untitled': 'بدون عنوان',
+  'action.tabList': 'التبويبات',
+  'action.pin': 'ثبّت التبويب',
+  'action.unpin': 'ألغِ التثبيت',
+  'action.pinned': 'تبويبات مثبتة',
+  'action.closeOthers': 'اقفل التبويبات التانية',
+  'action.closeToRight': 'اقفل اللي على اليمين',
+  'action.reopenClosed': 'رجّع التبويب اللي اتقفل',
+  'action.rename': 'غيّر الاسم',
+  'action.duplicate': 'انسخ',
+  'action.wordWrap': 'التفاف السطور',
 };
 
 const catalogues: Record<Locale, Catalogue> = { en, ar };

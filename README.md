@@ -39,6 +39,8 @@ paths. Both are the same source.
 
 ## Status
 
-Phase 1 (foundation) is complete: both apps boot, one document opens, text saves
-through the real store on each platform and survives a reload, and the interface
-switches between English and Arabic. See `docs/phase-1/COMPLETION.md`.
+Phase 1 (foundation) and Phase 2 (shell and tab engine) are complete: both apps
+boot, documents save through the real store on each platform and survive a reload,
+the interface switches between English and Arabic, and the tab engine handles
+reordering, pinning, renaming, duplicating, closing and restoring across a 200-tab
+session. See `docs/phase-1/COMPLETION.md` and `docs/phase-2/COMPLETION.md`.

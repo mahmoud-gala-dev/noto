@@ -12,6 +12,7 @@ export default defineConfig({
       '@noto/storage/dexie': r('./packages/storage/src/dexie.ts'),
       '@noto/storage': r('./packages/storage/src/index.ts'),
       '@noto/i18n': r('./packages/i18n/src/index.ts'),
+      '@noto/editor': r('./packages/editor/src/index.tsx'),
     },
   },
   test: {

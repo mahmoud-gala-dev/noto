@@ -4,3 +4,4 @@ export * from './contrast.js';
 export * from './typography.js';
 export * from './background.js';
 export * from './commands.js';
+export * from './tabs.js';

@@ -16,7 +16,8 @@
     "@noto/storage": "workspace:*",
     "@noto/ui": "workspace:*",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "@noto/editor": "workspace:*"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.1",

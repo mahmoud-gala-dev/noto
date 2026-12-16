@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ClosedTabsStack,
+  nextActiveId,
+  planCloseOthers,
+  planCloseToRight,
+  planReorder,
+  positionBetween,
+  positionFirst,
+  shortcutIndexToId,
+  sortTabs,
+  type ClosedTabRecord,
+} from '@noto/core';
+import { CodeEditor } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
-import type { DocumentRecord } from '@noto/shared-types';
+import type { DocumentRecord, Tab } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
 import { Shell, type MenuGroup, type SaveState, type TabView } from '@noto/ui';
 
@@ -9,8 +22,9 @@ Welcome to NOTO.
 
 - كل تبويب مستند حقيقي محفوظ، والكتابة بتتحفظ لوحدها.
 - Every tab is a real document, and your text saves as you type.
-- جرّب: ملف > مستند جديد، عرض > اللغة، عرض > المظهر.
-- Try: File > New document, View > Language, View > Theme.
+- اسحب التبويب من مكانه لغيره، ودوس دبل كليك على اسمه تغيّره.
+- Drag a tab to reorder it, double-click its title to rename it.
+- Ctrl+T جديد، Ctrl+W يقفل، Ctrl+Shift+T يرجّع اللي اتقفل.
 `;
 
 type ThemeMode = 'light' | 'dark' | 'system';
@@ -20,6 +34,16 @@ interface OpenTab {
   documentId: string;
   title: string;
   dirty: boolean;
+  pinned: boolean;
+  position: string;
+  editorType: string;
+  cursor: { anchor: number; head: number; scrollTop: number } | null;
+}
+
+interface UiPreferences {
+  theme?: ThemeMode;
+  locale?: Locale;
+  wordWrap?: boolean;
 }
 
 const SAVE_DEBOUNCE_MS = 600;
@@ -39,6 +63,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [bootError, setBootError] = useState<string | null>(null);
   const [locale, setLocale] = useState<Locale>('en');
   const [theme, setTheme] = useState<ThemeMode>('system');
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+  const [wordWrap, setWordWrap] = useState(true);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -46,6 +72,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [rev, setRev] = useState(1);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [canReopen, setCanReopen] = useState(false);
 
   const t = useMemo(() => createTranslator(locale), [locale]);
   const dir = directionFor(locale);
@@ -60,10 +87,14 @@ export function App({ store, platform, windowControls }: AppProps) {
   const revRef = useRef(1);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefLoadedRef = useRef(false);
+  const closedRef = useRef(new ClosedTabsStack(25));
+  const cursorRef = useRef<{ anchor: number; head: number; scrollTop: number } | null>(null);
 
-  useEffect(() => {
-    tabsRef.current = tabs;
-  }, [tabs]);
+  const setTabsAndRef = useCallback((next: OpenTab[]) => {
+    const ordered = sortTabs(next);
+    tabsRef.current = ordered;
+    setTabs(ordered);
+  }, []);
 
   useEffect(() => {
     activeTabRef.current = activeTabId;
@@ -104,15 +135,21 @@ export function App({ store, platform, windowControls }: AppProps) {
         const renamed = await store.renameDocument(record.id, nextTitle);
         record = { ...record, ...renamed };
       }
+      if (docRef.current?.id !== current.id) {
+        // The user switched documents while this save was in flight: keep the
+        // tabs in sync but never adopt the old record as the active document.
+        setTabsAndRef(
+          tabsRef.current.map((tab) => (tab.documentId === current.id ? { ...tab, title: record.title } : tab)),
+        );
+        return;
+      }
       docRef.current = record;
       revRef.current = record.rev;
       setRev(record.rev);
       setSaveState('saved');
-      setTabs((prev) =>
-        prev.map((tab) =>
-          tab.id === activeTabRef.current
-            ? { ...tab, title: record.title, dirty: false }
-            : tab,
+      setTabsAndRef(
+        tabsRef.current.map((tab) =>
+          tab.id === activeTabRef.current ? { ...tab, title: record.title, dirty: false } : tab,
         ),
       );
     } catch (error) {
@@ -129,71 +166,126 @@ export function App({ store, platform, windowControls }: AppProps) {
       setSaveState('unsaved');
       throw error;
     }
-  }, [store]);
+  }, [setTabsAndRef, store]);
 
   const scheduleSave = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      void persist().catch((error: unknown) => {
-        console.error('NOTO save failed', error);
-      });
+      void persist().catch((error: unknown) => console.error('NOTO save failed', error));
     }, SAVE_DEBOUNCE_MS);
   }, [persist]);
 
+  /** Writes the outgoing tab's cursor and scroll so the session restores exactly. */
+  const rememberActiveTab = useCallback(async () => {
+    const id = activeTabRef.current;
+    const tab = tabsRef.current.find((candidate) => candidate.id === id);
+    const cursor = cursorRef.current;
+    if (!tab || !cursor) return;
+    await store
+      .upsertTab({
+        id: tab.id,
+        sessionId: sessionRef.current ?? '',
+        documentId: tab.documentId,
+        groupId: null,
+        position: tab.position,
+        pinned: tab.pinned,
+        editorType: tab.editorType as Tab['editorType'],
+        cursorJson: JSON.stringify({ anchor: cursor.anchor, head: cursor.head }),
+        scrollTop: cursor.scrollTop,
+        dirty: tab.dirty,
+      })
+      .catch(() => undefined);
+    setTabsAndRef(
+      tabsRef.current.map((candidate) => (candidate.id === tab.id ? { ...candidate, cursor } : candidate)),
+    );
+  }, [setTabsAndRef, store]);
+
   const openTab = useCallback(
     async (tabId: string) => {
+      if (tabId === activeTabRef.current) return;
+      await persist().catch(() => undefined);
+      await rememberActiveTab();
       const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
       if (!tab) return;
-      await persist().catch(() => undefined);
       const record = await store.getDocument(tab.documentId);
       if (!record) return;
       applyRecord(record);
+      cursorRef.current = tab.cursor;
       setActiveTabId(tabId);
       setSaveState('saved');
     },
-    [applyRecord, persist, store],
+    [applyRecord, persist, rememberActiveTab, store],
   );
 
-  const createDocument = useCallback(
-    async (seed: boolean) => {
+  const addDocument = useCallback(
+    async (options: { seed?: boolean; text?: string; title?: string; pinned?: boolean } = {}) => {
       const workspaceId = workspaceRef.current;
       const sessionId = sessionRef.current;
       if (!workspaceId || !sessionId) return;
-      let record = await store.createDocument({ workspaceId, title: t('doc.untitled') });
-      if (seed) {
-        record = await store.saveBody(record.id, { text: WELCOME, format: 'text' }, record.rev);
+      // Flush whatever is in the current document before leaving it, so a new
+      // tab can never swallow unsaved text.
+      if (docRef.current) {
+        await persist().catch(() => undefined);
+        await rememberActiveTab();
       }
-      const tab = await store.upsertTab({ sessionId, documentId: record.id });
-      const openTabRecord: OpenTab = {
+      let record = await store.createDocument({
+        workspaceId,
+        title: options.title ?? t('doc.untitled'),
+      });
+      const body = options.text ?? (options.seed ? WELCOME : '');
+      if (body) {
+        record = await store.saveBody(record.id, { text: body, format: 'text' }, record.rev);
+      }
+      const tab = await store.upsertTab({
+        sessionId,
+        documentId: record.id,
+        pinned: options.pinned ?? false,
+      });
+      const open: OpenTab = {
         id: tab.id,
         documentId: record.id,
         title: record.title,
         dirty: false,
+        pinned: tab.pinned,
+        position: tab.position,
+        editorType: tab.editorType,
+        cursor: null,
       };
-      setTabs((prev) => [...prev, openTabRecord]);
-      tabsRef.current = [...tabsRef.current, openTabRecord];
+      setTabsAndRef([...tabsRef.current, open]);
       applyRecord(record);
+      cursorRef.current = null;
       setActiveTabId(tab.id);
       setSaveState('saved');
     },
-    [applyRecord, store, t],
+    [applyRecord, persist, rememberActiveTab, setTabsAndRef, store, t],
   );
 
-  const closeTab = useCallback(
+  const closeTabById = useCallback(
     async (tabId: string) => {
-      await persist().catch(() => undefined);
-      const currentTabs = tabsRef.current;
-      const index = currentTabs.findIndex((tab) => tab.id === tabId);
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      if (tabId === activeTabRef.current) {
+        await persist().catch(() => undefined);
+        await rememberActiveTab();
+      }
+      closedRef.current.push({
+        documentId: tab.documentId,
+        title: tab.title,
+        position: tab.position,
+        pinned: tab.pinned,
+        editorType: tab.editorType,
+      } satisfies ClosedTabRecord);
+      setCanReopen(true);
       await store.deleteTab(tabId);
-      const nextTabs = currentTabs.filter((tab) => tab.id !== tabId);
-      setTabs(nextTabs);
-      tabsRef.current = nextTabs;
+      const remaining = tabsRef.current.filter((candidate) => candidate.id !== tabId);
+      setTabsAndRef(remaining);
       if (activeTabRef.current === tabId) {
-        const neighbour = nextTabs[Math.max(0, index - 1)];
-        if (neighbour) {
-          await openTab(neighbour.id);
+        const next = remaining[0];
+        if (next) {
+          await openTab(next.id);
         } else {
           docRef.current = null;
+          cursorRef.current = null;
           setActiveTabId(null);
           setText('');
           setTitle('');
@@ -201,7 +293,129 @@ export function App({ store, platform, windowControls }: AppProps) {
         }
       }
     },
-    [openTab, persist, store],
+    [openTab, persist, rememberActiveTab, setTabsAndRef, store],
+  );
+
+  const reopenClosed = useCallback(async () => {
+    const record = closedRef.current.pop();
+    setCanReopen(closedRef.current.size > 0);
+    if (!record) return;
+    const sessionId = sessionRef.current;
+    if (!sessionId) return;
+    const document = await store.getDocument(record.documentId);
+    if (!document) return;
+    const tab = await store.upsertTab({
+      sessionId,
+      documentId: record.documentId,
+      position: record.position,
+      pinned: record.pinned,
+    });
+    setTabsAndRef([
+      ...tabsRef.current,
+      {
+        id: tab.id,
+        documentId: record.documentId,
+        title: document.title,
+        dirty: false,
+        pinned: tab.pinned,
+        position: tab.position,
+        editorType: tab.editorType,
+        cursor: null,
+      },
+    ]);
+    await openTab(tab.id);
+  }, [openTab, setTabsAndRef, store]);
+
+  const togglePin = useCallback(
+    async (tabId: string) => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      const updated = await store.upsertTab({
+        id: tab.id,
+        sessionId: sessionRef.current ?? '',
+        documentId: tab.documentId,
+        groupId: null,
+        position: tab.position,
+        pinned: !tab.pinned,
+        editorType: tab.editorType as Tab['editorType'],
+        cursorJson: tab.cursor ? JSON.stringify({ anchor: tab.cursor.anchor, head: tab.cursor.head }) : null,
+        scrollTop: tab.cursor?.scrollTop ?? 0,
+        dirty: tab.dirty,
+      });
+      setTabsAndRef(
+        tabsRef.current.map((candidate) =>
+          candidate.id === tabId ? { ...candidate, pinned: updated.pinned } : candidate,
+        ),
+      );
+    },
+    [setTabsAndRef, store],
+  );
+
+  const renameTab = useCallback(
+    async (tabId: string, nextTitle: string) => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      const trimmed = nextTitle.trim();
+      if (!trimmed || trimmed === tab.title) return;
+      await store.renameDocument(tab.documentId, trimmed);
+      if (tabId === activeTabRef.current) {
+        titleRef.current = trimmed;
+        setTitle(trimmed);
+      }
+      setTabsAndRef(
+        tabsRef.current.map((candidate) => (candidate.id === tabId ? { ...candidate, title: trimmed } : candidate)),
+      );
+    },
+    [setTabsAndRef, store],
+  );
+
+  const reorderTab = useCallback(
+    async (tabId: string, targetIndex: number) => {
+      const plan = planReorder(tabsRef.current, tabId, targetIndex, positionBetween);
+      const change = plan[0];
+      if (!change) return;
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      await store.upsertTab({
+        id: tab.id,
+        sessionId: sessionRef.current ?? '',
+        documentId: tab.documentId,
+        groupId: null,
+        position: change.position,
+        pinned: tab.pinned,
+        editorType: tab.editorType as Tab['editorType'],
+        cursorJson: tab.cursor ? JSON.stringify({ anchor: tab.cursor.anchor, head: tab.cursor.head }) : null,
+        scrollTop: tab.cursor?.scrollTop ?? 0,
+        dirty: tab.dirty,
+      });
+      setTabsAndRef(
+        tabsRef.current.map((candidate) =>
+          candidate.id === tabId ? { ...candidate, position: change.position } : candidate,
+        ),
+      );
+    },
+    [setTabsAndRef, store],
+  );
+
+  const duplicateTab = useCallback(
+    async (tabId: string) => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      await persist().catch(() => undefined);
+      const source = await store.getDocument(tab.documentId);
+      if (!source) return;
+      const base = source.title || t('doc.untitled');
+      const copyTitle = locale === 'ar' ? `${base} - نسخة` : `${base} copy`;
+      await addDocument({ text: source.body?.text ?? '', title: copyTitle });
+    },
+    [addDocument, locale, persist, store, t],
+  );
+
+  const closeMany = useCallback(
+    async (ids: string[]) => {
+      for (const id of ids) await closeTabById(id);
+    },
+    [closeTabById],
   );
 
   // Boot: workspace, session, preferences, tabs.
@@ -213,33 +427,52 @@ export function App({ store, platform, windowControls }: AppProps) {
         workspaceRef.current = workspace.id;
         const session = await store.getActiveSession();
         sessionRef.current = session.id;
-        const preferences = await store.getPreference<{ theme?: ThemeMode; locale?: Locale }>('ui');
+        const preferences = await store.getPreference<UiPreferences>('ui');
         if (preferences?.theme) setTheme(preferences.theme);
         if (preferences?.locale === 'ar' || preferences?.locale === 'en') setLocale(preferences.locale);
+        if (typeof preferences?.wordWrap === 'boolean') setWordWrap(preferences.wordWrap);
         prefLoadedRef.current = true;
         const storedTabs = await store.listTabs(session.id);
         const open: OpenTab[] = [];
         for (const tab of storedTabs) {
           const record = await store.getDocument(tab.documentId);
-          if (record) {
-            open.push({
-              id: tab.id,
-              documentId: record.id,
-              title: record.title,
-              dirty: tab.dirty,
-            });
+          if (!record) continue;
+          let cursor: OpenTab['cursor'] = null;
+          if (tab.cursorJson) {
+            try {
+              const parsed = JSON.parse(tab.cursorJson) as { anchor?: number; head?: number };
+              cursor = { anchor: parsed.anchor ?? 0, head: parsed.head ?? 0, scrollTop: tab.scrollTop };
+            } catch {
+              cursor = null;
+            }
           }
+          open.push({
+            id: tab.id,
+            documentId: record.id,
+            title: record.title,
+            dirty: tab.dirty,
+            pinned: tab.pinned,
+            position: tab.position,
+            editorType: tab.editorType,
+            cursor,
+          });
         }
         if (cancelled) return;
         if (open.length === 0) {
           setReady(true);
-          await createDocument(true);
+          await addDocument({ seed: true });
         } else {
-          setTabs(open);
-          tabsRef.current = open;
+          setTabsAndRef(open);
           setReady(true);
-          const first = open[0];
-          if (first) await openTab(first.id);
+          const first = sortTabs(open)[0];
+          if (first) {
+            const record = await store.getDocument(first.documentId);
+            if (record) {
+              applyRecord(record);
+              cursorRef.current = first.cursor;
+              setActiveTabId(first.id);
+            }
+          }
         }
       } catch (error) {
         if (!cancelled) setBootError(String(error));
@@ -248,7 +481,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [createDocument, openTab, store]);
+  }, [addDocument, applyRecord, setTabsAndRef, store]);
 
   // Theme: app-level only, never a document background.
   useEffect(() => {
@@ -256,6 +489,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     const apply = () => {
       const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
       document.documentElement.dataset.theme = resolved;
+      setResolvedTheme(resolved);
     };
     apply();
     if (theme !== 'system') return;
@@ -263,18 +497,16 @@ export function App({ store, platform, windowControls }: AppProps) {
     return () => media.removeEventListener('change', apply);
   }, [theme]);
 
-  // Language: direction and lang attribute, and the preference it implies.
+  // Language: direction and lang attribute.
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
-    if (!prefLoadedRef.current) return;
-    void store.setPreference('ui', { theme, locale });
-  }, [dir, locale, store, theme]);
+  }, [dir, locale]);
 
   useEffect(() => {
     if (!prefLoadedRef.current) return;
-    void store.setPreference('ui', { theme, locale });
-  }, [theme, locale, store]);
+    void store.setPreference('ui', { theme, locale, wordWrap });
+  }, [theme, locale, wordWrap, store]);
 
   const saveNow = useCallback(() => {
     void persist().catch((error: unknown) => console.error('NOTO save failed', error));
@@ -285,20 +517,36 @@ export function App({ store, platform, windowControls }: AppProps) {
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const key = event.key.toLowerCase();
-      if (key === 'n') {
+      if (key === 't' && event.shiftKey) {
         event.preventDefault();
-        void createDocument(false);
+        void reopenClosed();
+      } else if (key === 't') {
+        event.preventDefault();
+        void addDocument({});
       } else if (key === 's') {
         event.preventDefault();
         saveNow();
       } else if (key === 'w' && activeTabRef.current) {
         event.preventDefault();
-        void closeTab(activeTabRef.current);
+        void closeTabById(activeTabRef.current);
+      } else if (key === 'p' && event.shiftKey && activeTabRef.current) {
+        event.preventDefault();
+        void togglePin(activeTabRef.current);
+      } else if (key === 'tab') {
+        event.preventDefault();
+        const next = nextActiveId(tabsRef.current, activeTabRef.current, event.shiftKey ? -1 : 1);
+        if (next) void openTab(next);
+      } else if (/^[1-9]$/.test(key)) {
+        const target = shortcutIndexToId(tabsRef.current, Number(key));
+        if (target) {
+          event.preventDefault();
+          void openTab(target);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeTab, createDocument, saveNow]);
+  }, [addDocument, closeTabById, openTab, reopenClosed, saveNow, togglePin]);
 
   const menus: MenuGroup[] = useMemo(
     () => [
@@ -306,7 +554,13 @@ export function App({ store, platform, windowControls }: AppProps) {
         id: 'file',
         label: t('menu.file'),
         items: [
-          { id: 'new', label: t('action.newDocument'), onSelect: () => void createDocument(false) },
+          { id: 'new', label: t('action.newDocument'), onSelect: () => void addDocument({}) },
+          {
+            id: 'reopen',
+            label: t('action.reopenClosed'),
+            disabled: !canReopen,
+            onSelect: () => void reopenClosed(),
+          },
           { id: 'save', label: t('action.saveNow'), onSelect: saveNow },
         ],
       },
@@ -333,6 +587,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSelect: () => setTheme('system'),
           },
           {
+            id: 'wrap',
+            label: t('action.wordWrap'),
+            checked: wordWrap,
+            onSelect: () => setWordWrap((current) => !current),
+          },
+          {
             id: 'locale-en',
             label: `${t('action.language')}: English`,
             checked: locale === 'en',
@@ -352,16 +612,19 @@ export function App({ store, platform, windowControls }: AppProps) {
         items: [{ id: 'about', label: t('about.title'), onSelect: () => setAboutOpen(true) }],
       },
     ],
-    [createDocument, locale, saveNow, t, theme],
+    [addDocument, canReopen, locale, reopenClosed, saveNow, t, theme, wordWrap],
   );
 
   const tabViews: TabView[] = tabs.map((tab) => ({
     id: tab.id,
     title: tab.title || t('doc.untitled'),
     dirty: tab.dirty,
+    pinned: tab.pinned,
   }));
 
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const lineCount = text.length === 0 ? 1 : text.split('\n').length;
 
   if (bootError) {
     return (
@@ -385,9 +648,47 @@ export function App({ store, platform, windowControls }: AppProps) {
       menus={menus}
       tabs={tabViews}
       activeTabId={activeTabId}
+      canReopen={canReopen}
       onSelectTab={(id) => void openTab(id)}
-      onCloseTab={(id) => void closeTab(id)}
-      onNewTab={() => void createDocument(false)}
+      onCloseTab={(id) => void closeTabById(id)}
+      onNewTab={() => void addDocument({})}
+      onReorderTab={(id, index) => void reorderTab(id, index)}
+      onTogglePinTab={(id) => void togglePin(id)}
+      onRenameTab={(id, value) => void renameTab(id, value)}
+      onCloseOthers={(id) => void closeMany(planCloseOthers(tabsRef.current, id))}
+      onCloseToRight={(id) => void closeMany(planCloseToRight(tabsRef.current, id))}
+      onReopenClosed={() => void reopenClosed()}
+      onDuplicateTab={(id) => void duplicateTab(id)}
+      editor={
+        activeTab ? (
+          <CodeEditor
+            key={activeTab.id}
+            value={text}
+            onChange={(value) => {
+              textRef.current = value;
+              setText(value);
+              setSaveState('unsaved');
+              if (!tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.dirty) {
+                setTabsAndRef(
+                  tabsRef.current.map((tab) =>
+                    tab.id === activeTabRef.current ? { ...tab, dirty: true } : tab,
+                  ),
+                );
+              }
+              scheduleSave();
+            }}
+            onCursorChange={(selection) => {
+              cursorRef.current = selection;
+            }}
+            initialSelection={activeTab.cursor}
+            initialScrollTop={activeTab.cursor?.scrollTop ?? 0}
+            dir={dir}
+            dark={resolvedTheme === 'dark'}
+            wordWrap={wordWrap}
+            ariaLabel="Document text"
+          />
+        ) : null
+      }
       title={title}
       onTitleChange={(value) => {
         titleRef.current = value;
@@ -395,18 +696,11 @@ export function App({ store, platform, windowControls }: AppProps) {
         setSaveState('unsaved');
         scheduleSave();
       }}
-      text={text}
-      onTextChange={(value) => {
-        textRef.current = value;
-        setText(value);
-        setSaveState('unsaved');
-        scheduleSave();
-      }}
       saveState={saveState}
       wordCount={wordCount}
+      lineCount={lineCount}
       rev={rev}
       engine={store.engine}
-      onSave={saveNow}
       about={{
         open: aboutOpen,
         title: t('about.title'),

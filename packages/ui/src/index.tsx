@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Direction, Locale, Translator } from '@noto/i18n';
+import { TabStrip, type TabView } from './TabStrip';
+
+export type { TabView } from './TabStrip';
+export { TabStrip } from './TabStrip';
 
 export interface MenuItem {
   id: string;
@@ -15,12 +19,6 @@ export interface MenuGroup {
   items: MenuItem[];
 }
 
-export interface TabView {
-  id: string;
-  title: string;
-  dirty: boolean;
-}
-
 export type SaveState = 'saved' | 'saving' | 'unsaved';
 
 export interface ShellProps {
@@ -31,18 +29,25 @@ export interface ShellProps {
   menus: MenuGroup[];
   tabs: TabView[];
   activeTabId: string | null;
+  canReopen: boolean;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onNewTab: () => void;
+  onReorderTab: (id: string, targetIndex: number) => void;
+  onTogglePinTab: (id: string) => void;
+  onRenameTab: (id: string, title: string) => void;
+  onCloseOthers: (id: string) => void;
+  onCloseToRight: (id: string) => void;
+  onReopenClosed: () => void;
+  onDuplicateTab: (id: string) => void;
+  editor: React.ReactNode;
   title: string;
   onTitleChange: (value: string) => void;
-  text: string;
-  onTextChange: (value: string) => void;
   saveState: SaveState;
   wordCount: number;
+  lineCount: number;
   rev: number;
   engine: string;
-  onSave: () => void;
   about: { open: boolean; title: string; body: string; onClose: () => void };
   windowControls?: {
     minimize: () => void;
@@ -123,7 +128,7 @@ function MenuBar({ menus }: { menus: MenuGroup[] }) {
 }
 
 export function Shell(props: ShellProps) {
-  const { t, dir, locale, platform, tabs, activeTabId, saveState } = props;
+  const { t, dir, locale, platform, saveState } = props;
   const saveLabel =
     saveState === 'saving' ? t('status.saving') : saveState === 'unsaved' ? t('status.unsaved') : t('status.saved');
 
@@ -157,41 +162,26 @@ export function Shell(props: ShellProps) {
         </div>
       </header>
 
-      <div className="noto-tabbar" role="tablist" aria-label="Documents">
-        {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            role="tab"
-            aria-selected={tab.id === activeTabId}
-            tabIndex={tab.id === activeTabId ? 0 : -1}
-            className={`noto-tab ${tab.id === activeTabId ? 'is-active' : ''}`}
-            onClick={() => props.onSelectTab(tab.id)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') props.onSelectTab(tab.id);
-            }}
-          >
-            <span className="noto-tab-title">{tab.title || t('doc.untitled')}</span>
-            {tab.dirty && <span className="noto-tab-dirty" aria-label="unsaved" />}
-            <button
-              type="button"
-              className="noto-tab-close"
-              aria-label={`${t('action.closeTab')}: ${tab.title}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onCloseTab(tab.id);
-              }}
-            >
-              &#215;
-            </button>
-          </div>
-        ))}
-        <button type="button" className="noto-tab-new" onClick={props.onNewTab} aria-label={t('action.newDocument')}>
-          +
-        </button>
-      </div>
+      <TabStrip
+        tabs={props.tabs}
+        activeTabId={props.activeTabId}
+        dir={dir}
+        t={t}
+        canReopen={props.canReopen}
+        onSelect={props.onSelectTab}
+        onClose={props.onCloseTab}
+        onNew={props.onNewTab}
+        onReorder={props.onReorderTab}
+        onTogglePin={props.onTogglePinTab}
+        onRename={props.onRenameTab}
+        onCloseOthers={props.onCloseOthers}
+        onCloseToRight={props.onCloseToRight}
+        onReopen={props.onReopenClosed}
+        onDuplicate={props.onDuplicateTab}
+      />
 
       <main className="noto-main">
-        {activeTabId ? (
+        {props.activeTabId ? (
           <section className="noto-editor" aria-label="Editor">
             <input
               className="noto-title"
@@ -200,13 +190,7 @@ export function Shell(props: ShellProps) {
               onChange={(event) => props.onTitleChange(event.target.value)}
               aria-label="Document title"
             />
-            <textarea
-              className="noto-text"
-              value={props.text}
-              onChange={(event) => props.onTextChange(event.target.value)}
-              spellCheck={false}
-              aria-label="Document text"
-            />
+            {props.editor}
           </section>
         ) : (
           <section className="noto-empty">
@@ -225,7 +209,13 @@ export function Shell(props: ShellProps) {
           ·
         </span>
         <span>
-          {props.wordCount} {t('status.words')}
+          {props.wordCount} {props.wordCount === 1 && locale === 'en' ? 'word' : t('status.words')}
+        </span>
+        <span className="noto-sep" aria-hidden="true">
+          ·
+        </span>
+        <span>
+          {props.lineCount} {props.lineCount === 1 && locale === 'en' ? 'line' : t('status.lines')}
         </span>
         <span className="noto-sep" aria-hidden="true">
           ·
