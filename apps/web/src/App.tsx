@@ -49,11 +49,13 @@ import type {
   Workspace,
 } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, type MergeConflict } from '@noto/sync';
+import { mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, type MergeConflict, type SupabaseSession } from '@noto/sync';
 import {
   conflictForPanel,
   connectErrorMessage,
+  loadSyncSession,
   loadSyncSettings,
+  saveSyncSession,
   saveSyncSettings,
   type SyncSettings,
 } from './sync-panel';
@@ -148,6 +150,10 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncUploaded, setSyncUploaded] = useState<string[]>([]);
   const [syncUploadStatus, setSyncUploadStatus] = useState<string | null>(null);
+  const [syncSession, setSyncSession] = useState<SupabaseSession | null>(() => loadSyncSession());
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -1170,8 +1176,93 @@ export function App({ store, platform, windowControls }: AppProps) {
   const disconnectSync = useCallback(() => {
     saveSyncSettings(null);
     setSyncSettings(null);
+    setSyncSession(null);
     setSyncNotice(t('sync.disconnected'));
   }, [t]);
+
+  const authClient = useMemo(
+    () => (syncSettings ? new SupabaseAuth({ url: syncSettings.url, anonKey: syncSettings.anonKey }) : null),
+    [syncSettings],
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      if (!authClient) return;
+      setAuthBusy(true);
+      setAuthNotice(null);
+      try {
+        const session = await authClient.signIn(email.trim(), password);
+        setSyncSession(session);
+        saveSyncSession(session);
+        setAuthNotice(null);
+      } catch (error) {
+        setAuthNotice(t('sync.authFailed', { message: error instanceof Error ? error.message : String(error) }));
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [authClient, t],
+  );
+
+  const signUp = useCallback(
+    async (email: string, password: string) => {
+      if (!authClient) return;
+      setAuthBusy(true);
+      setAuthNotice(null);
+      try {
+        const result = await authClient.signUp(email.trim(), password);
+        if (result.session) {
+          setSyncSession(result.session);
+          saveSyncSession(result.session);
+        } else {
+          setAuthNotice(t('sync.confirmEmail'));
+        }
+      } catch (error) {
+        setAuthNotice(t('sync.authFailed', { message: error instanceof Error ? error.message : String(error) }));
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [authClient, t],
+  );
+
+  const signOut = useCallback(async () => {
+    if (authClient && syncSession) await authClient.signOut(syncSession);
+    saveSyncSession(null);
+    setSyncSession(null);
+    setAuthNotice(null);
+  }, [authClient, syncSession]);
+
+  /**
+   * Push what the outbox holds, with the real transport. Everything here is the
+   * production path: the engine drains the queue, the transport does the
+   * compare-and-set, and the store records the outcome.
+   */
+  const pushNow = useCallback(async () => {
+    if (!syncSettings || !syncSession) return;
+    setAuthBusy(true);
+    setPushNotice(null);
+    try {
+      const transport = new SupabaseTransport(
+        { url: syncSettings.url, anonKey: syncSettings.anonKey },
+        syncSession,
+      );
+      const device = await store.ensureSyncDevice({ name: 'Web', platform: 'web' });
+      await transport.ensureDevice(device.id, device.name, device.platform);
+      const engine = new SyncEngine(transport, store);
+      const outcome = await engine.drain();
+      setSyncPending(await store.countPendingSyncOperations());
+      setPushNotice(
+        outcome.conflicts.length > 0
+          ? t('sync.pushConflicts', { accepted: String(outcome.accepted), count: String(outcome.conflicts.length) })
+          : t('sync.pushed', { accepted: String(outcome.accepted), pending: String(outcome.pendingAfter) }),
+      );
+    } catch (error) {
+      setPushNotice(t('sync.authFailed', { message: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [store, syncSession, syncSettings, t]);
 
   /**
    * Stand-in for a second device while no backend is configured: it pushes the
@@ -1684,6 +1775,14 @@ export function App({ store, platform, windowControls }: AppProps) {
             uploadedCount={syncUploaded.length}
             uploadStatus={syncUploadStatus}
             onSimulateUpload={() => void simulateUploads()}
+            sessionEmail={syncSession?.email ?? null}
+            authNotice={authNotice}
+            authBusy={authBusy}
+            onSignIn={(email, password) => void signIn(email, password)}
+            onSignUp={(email, password) => void signUp(email, password)}
+            onSignOut={() => void signOut()}
+            onPushNow={() => void pushNow()}
+            pushNotice={pushNotice}
             onConnect={connectSync}
             onDisconnect={disconnectSync}
             onSimulate={simulateSecondDevice}

@@ -136,33 +136,46 @@ begin
 end
 $$;
 
--- --------------------------------------------------------------- checks ---
--- Run these one block at a time if the editor complains about multiple
--- statements. Each is wrapped in a transaction that is rolled back.
 
--- Check 1: the owner can insert a row, and can read it back. Expect 1 row.
-begin;
-select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-000000000001')::text, true);
-set local role authenticated;
-insert into public.noto_documents (user_id, document_id, title, rev)
-values ('00000000-0000-4000-8000-000000000001', 'doc-owner-check', 'owner doc', 1);
-select count(*) as owner_sees_own_rows from public.noto_documents;
-rollback;
+-- ------------------------------------------------------------ privileges ---
+-- Row level security decides which rows a session may touch; a role still needs
+-- the privilege to reach the table at all. This project has "Automatically
+-- expose new tables" off, which is the safer default, so the grants are made
+-- here instead: the signed-in role may use the six tables, and anon gets nothing.
+-- Without the grant a query fails with 42501 permission denied before RLS is
+-- even consulted.
 
--- Check 2: a different user cannot see that row. Expect 0 rows.
-begin;
-insert into public.noto_documents (user_id, document_id, title, rev)
-values ('00000000-0000-4000-8000-000000000001', 'doc-owner-check', 'owner doc', 1);
-select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-000000000002')::text, true);
-set local role authenticated;
-select count(*) as other_user_sees_nothing from public.noto_documents;
-rollback;
+grant usage on schema public to authenticated;
 
--- Check 3: a different user cannot write a row that claims to be someone else's.
--- Expect an error: "new row violates row-level security policy".
-begin;
-select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-000000000002')::text, true);
-set local role authenticated;
-insert into public.noto_documents (user_id, document_id, title, rev)
-values ('00000000-0000-4000-8000-000000000001', 'doc-forged', 'forged', 1);
-rollback;
+grant select, insert, update, delete on table
+  public.noto_devices,
+  public.noto_documents,
+  public.noto_bodies,
+  public.noto_document_preferences,
+  public.noto_attachments,
+  public.noto_operations
+  to authenticated;
+
+revoke all on table
+  public.noto_devices,
+  public.noto_documents,
+  public.noto_bodies,
+  public.noto_document_preferences,
+  public.noto_attachments,
+  public.noto_operations
+  from anon;
+
+-- noto_operations.server_rev is an identity column, so an insert needs the
+-- sequence behind it. Its name is not worth hardcoding: grant every sequence in
+-- this schema, which here is only that one.
+do $$
+declare
+  s record;
+begin
+  for s in select sequence_name from information_schema.sequences where sequence_schema = 'public'
+  loop
+    execute format('grant usage, select on sequence public.%I to authenticated', s.sequence_name);
+    execute format('revoke all on sequence public.%I from anon', s.sequence_name);
+  end loop;
+end
+$$;

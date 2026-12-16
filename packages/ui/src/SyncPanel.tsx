@@ -28,6 +28,14 @@ export interface SyncPanelProps {
   uploadedCount: number;
   uploadStatus: string | null;
   onSimulateUpload: () => void;
+  sessionEmail: string | null;
+  authNotice: string | null;
+  authBusy: boolean;
+  onSignIn: (email: string, password: string) => void;
+  onSignUp: (email: string, password: string) => void;
+  onSignOut: () => void;
+  onPushNow: () => void;
+  pushNotice: string | null;
   onConnect: (url: string, key: string) => void;
   onDisconnect: () => void;
   onSimulate: () => void;
@@ -64,6 +72,8 @@ export function SyncPanel(props: SyncPanelProps) {
   const { t, configured, url, pending, conflicts, notice } = props;
   const [draftUrl, setDraftUrl] = useState(url ?? '');
   const [draftKey, setDraftKey] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   return (
     <aside className="noto-sync" role="dialog" aria-modal="false" aria-label={t('sync.title')}>
@@ -121,6 +131,72 @@ export function SyncPanel(props: SyncPanelProps) {
         <p className="noto-sync-notice" role="status" data-sync-notice={notice}>
           {notice}
         </p>
+      ) : null}
+
+      {configured ? (
+        <div className="noto-sync-auth">
+          {props.sessionEmail ? (
+            <>
+              <p className="noto-sync-status" data-sync-account={props.sessionEmail}>
+                {t('sync.signedInAs', { email: props.sessionEmail })}
+              </p>
+              <div className="noto-sync-choices">
+                <button type="button" className="noto-sync-primary" data-sync-push="true" disabled={props.authBusy} onClick={props.onPushNow}>
+                  {t('sync.pushNow')}
+                </button>
+                <button type="button" className="noto-sync-secondary" disabled={props.authBusy} onClick={props.onSignOut}>
+                  {t('sync.signOut')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <form
+              className="noto-sync-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                props.onSignIn(email, password);
+              }}
+            >
+              <label className="noto-sync-field">
+                <span>{t('sync.email')}</span>
+                <input type="email" value={email} autoComplete="username" onChange={(event) => setEmail(event.target.value)} />
+              </label>
+              <label className="noto-sync-field">
+                <span>{t('sync.password')}</span>
+                <input
+                  type="password"
+                  value={password}
+                  autoComplete="current-password"
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <div className="noto-sync-choices">
+                <button type="submit" className="noto-sync-primary" disabled={props.authBusy} data-sync-signin="true">
+                  {t('sync.signIn')}
+                </button>
+                <button
+                  type="button"
+                  className="noto-sync-secondary"
+                  disabled={props.authBusy}
+                  data-sync-signup="true"
+                  onClick={() => props.onSignUp(email, password)}
+                >
+                  {t('sync.signUp')}
+                </button>
+              </div>
+            </form>
+          )}
+          {props.authNotice ? (
+            <p className="noto-sync-notice" role="status" data-sync-auth-notice={props.authNotice}>
+              {props.authNotice}
+            </p>
+          ) : null}
+          {props.pushNotice ? (
+            <p className="noto-sync-notice" role="status" data-sync-push-notice={props.pushNotice}>
+              {props.pushNotice}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="noto-sync-conflicts">

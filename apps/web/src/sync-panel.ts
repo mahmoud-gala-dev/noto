@@ -16,6 +16,7 @@ export interface SyncSettings {
 }
 
 export const SYNC_STORAGE_KEY = 'noto.sync.config';
+export const SYNC_SESSION_KEY = 'noto.sync.session';
 
 export function loadSyncSettings(): SyncSettings | null {
   try {
@@ -35,6 +36,35 @@ export function saveSyncSettings(settings: SyncSettings | null): void {
     else window.localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // A browser with storage disabled keeps the config for this session only.
+  }
+}
+
+/** The session survives a reload so a signed-in device stays signed in. */
+export function saveSyncSession(session: { accessToken: string; refreshToken: string; userId: string; email: string; expiresAt: number } | null): void {
+  try {
+    if (!session) window.localStorage.removeItem(SYNC_SESSION_KEY);
+    else window.localStorage.setItem(SYNC_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // Storage disabled: the session lasts for this page only.
+  }
+}
+
+export function loadSyncSession(): { accessToken: string; refreshToken: string; userId: string; email: string; expiresAt: number } | null {
+  try {
+    const raw = window.localStorage.getItem(SYNC_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.accessToken !== 'string' || typeof parsed.refreshToken !== 'string') return null;
+    if (typeof parsed.expiresAt === 'number' && parsed.expiresAt < Date.now()) return null;
+    return {
+      accessToken: parsed.accessToken,
+      refreshToken: parsed.refreshToken,
+      userId: String(parsed.userId ?? ''),
+      email: String(parsed.email ?? ''),
+      expiresAt: Number(parsed.expiresAt ?? 0),
+    };
+  } catch {
+    return null;
   }
 }
 

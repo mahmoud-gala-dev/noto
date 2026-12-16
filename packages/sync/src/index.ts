@@ -4,6 +4,8 @@ export { SyncEngine } from './engine.js';
 export type { ConflictReport, DrainOutcome, OutboxPort } from './engine.js';
 export { mergeRemote, resolveConflict, toRemoteChanges } from './merge.js';
 export { readSyncConfig, tokenRole } from './config.js';
+export { SupabaseAuth, SupabaseTransport, toOperation } from './supabase.js';
+export type { SupabaseConfig, SupabaseSession } from './supabase.js';
 export { planAttachmentUploads, runAttachmentUploads } from './attachments.js';
 export type {
   RefusedUpload,
