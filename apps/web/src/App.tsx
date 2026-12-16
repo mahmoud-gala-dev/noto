@@ -48,11 +48,20 @@ import type {
   Workspace,
 } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
+import { mergeRemote, readSyncConfig, resolveConflict, type MergeConflict } from '@noto/sync';
+import {
+  conflictForPanel,
+  connectErrorMessage,
+  loadSyncSettings,
+  saveSyncSettings,
+  type SyncSettings,
+} from './sync-panel';
 import {
   Shell,
   AppearancePanel,
   AttachmentsPanel,
   LibraryPanel,
+  SyncPanel,
   RecoveryBanner,
   ConfirmDialog,
   ContextMenuHost,
@@ -132,6 +141,10 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [recovery, setRecovery] = useState<JournalEntry[]>([]);
   const [syncPending, setSyncPending] = useState(0);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncSettings, setSyncSettings] = useState<SyncSettings | null>(() => loadSyncSettings());
+  const [syncConflicts, setSyncConflicts] = useState<MergeConflict[]>([]);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -1118,6 +1131,89 @@ export function App({ store, platform, windowControls }: AppProps) {
     setMenu({ x, y, items: registry.menu('editor', ctx), onSelect: (id) => void registry.run(id, ctx) });
   }, [registry]);
 
+  /** Write a settled body back into the open document. */
+  const applyResolvedBody = useCallback(
+    (body: string) => {
+      const active = tabsRef.current.find((tab) => tab.id === activeTabRef.current);
+      textRef.current = body;
+      setText(body);
+      richRef.current = active?.editorType === 'rich' ? markdownToRich(body) : null;
+      setEditorKey((current) => current + 1);
+      setSaveState('unsaved');
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const connectSync = useCallback(
+    (url: string, key: string) => {
+      try {
+        const config = readSyncConfig({ url, anonKey: key });
+        if (!config.enabled) {
+          setSyncNotice(t('sync.refusedGeneric'));
+          return;
+        }
+        const settings: SyncSettings = { url: config.url, anonKey: config.anonKey };
+        saveSyncSettings(settings);
+        setSyncSettings(settings);
+        setSyncNotice(t('sync.saved'));
+      } catch (error) {
+        setSyncNotice(connectErrorMessage(t, error));
+      }
+    },
+    [t],
+  );
+
+  const disconnectSync = useCallback(() => {
+    saveSyncSettings(null);
+    setSyncSettings(null);
+    setSyncNotice(t('sync.disconnected'));
+  }, [t]);
+
+  /**
+   * Stand-in for a second device while no backend is configured: it pushes the
+   * text this device holds plus one line, through the real merge, so the conflict
+   * path and its three choices are exercised by the same code that will run
+   * against the server.
+   */
+  const simulateSecondDevice = useCallback(() => {
+    const document = docRef.current;
+    if (!document) {
+      setSyncNotice(t('sync.needDocument'));
+      return;
+    }
+    const localBody = textRef.current;
+    const revision = revRef.current ?? 1;
+    const result = mergeRemote(
+      [{ documentId: document.id, title: document.title, body: localBody, revision, dirty: true }],
+      [
+        {
+          documentId: document.id,
+          body: `${localBody}\n\nEdited on the other device.`,
+          serverRev: revision + 1,
+          deviceId: 'demo-device',
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+    );
+    setSyncConflicts(result.conflicts);
+    setSyncNotice(result.conflicts.length > 0 ? t('sync.foundConflict') : t('sync.noConflicts'));
+  }, [t]);
+
+  const settleConflict = useCallback(
+    (id: string, choice: 'mine' | 'theirs' | 'both') => {
+      const conflict = syncConflicts.find((candidate) => candidate.documentId === id);
+      if (!conflict) return;
+      const resolution = resolveConflict(conflict, choice);
+      applyResolvedBody(resolution.body);
+      setSyncConflicts((current) => current.filter((candidate) => candidate.documentId !== id));
+      setSyncNotice(
+        t(choice === 'mine' ? 'sync.keptMine' : choice === 'theirs' ? 'sync.keptTheirs' : 'sync.keptBoth'),
+      );
+    },
+    [applyResolvedBody, syncConflicts, t],
+  );
+
   const menus: MenuGroup[] = useMemo(
     () => [
       {
@@ -1132,6 +1228,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSelect: () => void reopenClosed(),
           },
           { id: 'save', label: t('action.saveNow'), onSelect: saveNow },
+          { id: 'sync', label: t('sync.title'), onSelect: () => setSyncOpen(true) },
         ],
       },
       {
@@ -1521,6 +1618,23 @@ export function App({ store, platform, windowControls }: AppProps) {
             onOpenDocument={(id) => void openDocumentById(id)}
             onMoveDocument={(documentId, folderId) => void moveDocumentToFolder(documentId, folderId)}
             onClose={() => setLibraryOpen(false)}
+          />
+        ) : null
+      }
+      syncPanel={
+        syncOpen ? (
+          <SyncPanel
+            t={t}
+            configured={Boolean(syncSettings)}
+            url={syncSettings?.url ?? null}
+            pending={syncPending}
+            conflicts={syncConflicts.map(conflictForPanel)}
+            notice={syncNotice}
+            onConnect={connectSync}
+            onDisconnect={disconnectSync}
+            onSimulate={simulateSecondDevice}
+            onResolve={settleConflict}
+            onClose={() => setSyncOpen(false)}
           />
         ) : null
       }

@@ -257,6 +257,119 @@ body {
   box-shadow: inset 0 2px 0 var(--noto-accent);
 }
 
+.noto-sync {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 340px;
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--noto-surface);
+  border-inline-start: 1px solid var(--noto-border);
+  box-shadow: 0 0 24px rgb(0 0 0 / 12%);
+}
+
+.noto-sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.noto-sync-status,
+.noto-sync-pending,
+.noto-sync-notice {
+  margin: 0;
+  font-size: 12px;
+  color: var(--noto-text-dim);
+}
+
+.noto-sync-notice {
+  color: var(--noto-text);
+  padding: 6px 8px;
+  border-radius: var(--noto-radius);
+  background: var(--noto-hover);
+}
+
+.noto-sync-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.noto-sync-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--noto-text-dim);
+}
+
+.noto-sync-field input {
+  font: inherit;
+  color: var(--noto-text);
+  background: var(--noto-bg);
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+  padding: 6px 8px;
+}
+
+.noto-sync-primary,
+.noto-sync-secondary {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: var(--noto-radius);
+  border: 1px solid var(--noto-border);
+  cursor: pointer;
+}
+
+.noto-sync-primary {
+  color: #ffffff;
+  background: var(--noto-accent);
+  border-color: transparent;
+}
+
+.noto-sync-secondary {
+  color: var(--noto-text);
+  background: var(--noto-bg);
+}
+
+.noto-sync-conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.noto-sync-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+}
+
+.noto-sync-conflict-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.noto-sync-conflict-body,
+.noto-sync-empty {
+  margin: 0;
+  color: var(--noto-text-dim);
+}
+
+.noto-sync-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .noto-group-tabs {
   display: contents;
 }

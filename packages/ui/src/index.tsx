@@ -7,11 +7,13 @@ export { ContextMenuHost } from './ContextMenuHost';
 export { AppearancePanel } from './AppearancePanel';
 export { AttachmentsPanel } from './AttachmentsPanel';
 export { LibraryPanel } from './LibraryPanel';
+export { SyncPanel } from './SyncPanel';
 export { RecoveryBanner } from './RecoveryBanner';
 export type { RecoveryBannerProps } from './RecoveryBanner';
 export type { LibraryPanelProps } from './LibraryPanel';
 export type { AttachmentsPanelProps } from './AttachmentsPanel';
 export type { AppearancePanelProps } from './AppearancePanel';
+export type { ConflictChoiceView, SyncConflictView, SyncPanelProps } from './SyncPanel';
 export { ConfirmDialog } from './ConfirmDialog';
 export type { ConfirmDialogProps } from './ConfirmDialog';
 export type { ContextMenuState } from './ContextMenuHost';
@@ -69,6 +71,7 @@ export interface ShellProps {
   appearancePanel?: React.ReactNode;
   attachmentsPanel?: React.ReactNode;
   libraryPanel?: React.ReactNode;
+  syncPanel?: React.ReactNode;
   notice?: string | null;
   editorSurfaceStyle?: Record<string, string>;
   editorStyle?: Record<string, string>;
@@ -302,6 +305,7 @@ export function Shell(props: ShellProps) {
       {props.appearancePanel}
       {props.attachmentsPanel}
       {props.libraryPanel}
+      {props.syncPanel}
       {props.notice ? (
         <div className="noto-notice" role="status">
           {props.notice}

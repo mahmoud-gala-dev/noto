@@ -1,0 +1,149 @@
+import { useState } from 'react';
+import type { Translator } from '@noto/i18n';
+
+export type ConflictChoiceView = 'mine' | 'theirs' | 'both';
+
+export interface SyncConflictView {
+  id: string;
+  title: string;
+  localBody: string;
+  remoteBody: string;
+  deviceId: string;
+}
+
+export interface SyncPanelProps {
+  t: Translator;
+  configured: boolean;
+  url: string | null;
+  pending: number;
+  conflicts: SyncConflictView[];
+  notice: string | null;
+  onConnect: (url: string, key: string) => void;
+  onDisconnect: () => void;
+  onSimulate: () => void;
+  onResolve: (id: string, choice: ConflictChoiceView) => void;
+  onClose: () => void;
+}
+
+const clip = (line: string): string => (line.length > 60 ? `${line.slice(0, 60)}…` : line);
+
+/**
+ * A conflict is usually an edit at the end of a long document, so a preview that
+ * shows only the first line would show the same thing twice. This shows both
+ * ends, which is where the two texts actually differ.
+ */
+const preview = (body: string): string => {
+  const lines = body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return '';
+  const first = clip(lines[0]);
+  const last = clip(lines[lines.length - 1]);
+  return lines.length === 1 || first === last ? first : `${first} … ${last}`;
+};
+
+/**
+ * The sync side panel: where the project address is entered, what is waiting to
+ * go up, and the conflicts that need a person.
+ *
+ * A conflict never resolves itself. Each one shows the two texts and the three
+ * choices, and the document is only rewritten after one of them is picked.
+ */
+export function SyncPanel(props: SyncPanelProps) {
+  const { t, configured, url, pending, conflicts, notice } = props;
+  const [draftUrl, setDraftUrl] = useState(url ?? '');
+  const [draftKey, setDraftKey] = useState('');
+
+  return (
+    <aside className="noto-sync" role="dialog" aria-modal="false" aria-label={t('sync.title')}>
+      <div className="noto-sync-head">
+        <strong>{t('sync.title')}</strong>
+        <button type="button" className="noto-icon-button" aria-label={t('action.close')} onClick={props.onClose}>
+          ×
+        </button>
+      </div>
+
+      <p className="noto-sync-status" data-sync-state={configured ? 'configured' : 'local'}>
+        {configured ? t('sync.statusConfigured', { url: url ?? '' }) : t('sync.statusLocal')}
+      </p>
+      <p className="noto-sync-pending" data-sync-pending={pending}>
+        {t('sync.pending', { count: String(pending) })}
+      </p>
+
+      {configured ? (
+        <button type="button" className="noto-sync-secondary" onClick={props.onDisconnect}>
+          {t('sync.disconnect')}
+        </button>
+      ) : (
+        <form
+          className="noto-sync-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            props.onConnect(draftUrl, draftKey);
+          }}
+        >
+          <label className="noto-sync-field">
+            <span>{t('sync.url')}</span>
+            <input
+              type="url"
+              value={draftUrl}
+              placeholder="https://project.supabase.co"
+              onChange={(event) => setDraftUrl(event.target.value)}
+            />
+          </label>
+          <label className="noto-sync-field">
+            <span>{t('sync.key')}</span>
+            <input
+              type="password"
+              value={draftKey}
+              autoComplete="off"
+              onChange={(event) => setDraftKey(event.target.value)}
+            />
+          </label>
+          <button type="submit" className="noto-sync-primary">
+            {t('sync.connect')}
+          </button>
+        </form>
+      )}
+
+      {notice ? (
+        <p className="noto-sync-notice" role="status" data-sync-notice={notice}>
+          {notice}
+        </p>
+      ) : null}
+
+      <div className="noto-sync-conflicts">
+        <strong>{t('sync.conflicts')}</strong>
+        {conflicts.length === 0 ? (
+          <p className="noto-sync-empty">{t('sync.noConflicts')}</p>
+        ) : (
+          conflicts.map((conflict) => (
+            <div key={conflict.id} className="noto-sync-conflict" data-conflict-id={conflict.id}>
+              <p className="noto-sync-conflict-title">{conflict.title || t('doc.untitled')}</p>
+              <p className="noto-sync-conflict-body">{t('sync.mine')}: {preview(conflict.localBody)}</p>
+              <p className="noto-sync-conflict-body">{t('sync.theirs', { device: conflict.deviceId })}: {preview(conflict.remoteBody)}</p>
+              <div className="noto-sync-choices">
+                <button type="button" className="noto-sync-primary" onClick={() => props.onResolve(conflict.id, 'mine')}>
+                  {t('sync.keepMine')}
+                </button>
+                <button type="button" className="noto-sync-secondary" onClick={() => props.onResolve(conflict.id, 'theirs')}>
+                  {t('sync.keepTheirs')}
+                </button>
+                <button type="button" className="noto-sync-secondary" onClick={() => props.onResolve(conflict.id, 'both')}>
+                  {t('sync.keepBoth')}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {!configured ? (
+        <button type="button" className="noto-sync-secondary" data-sync-simulate="true" onClick={props.onSimulate}>
+          {t('sync.simulate')}
+        </button>
+      ) : null}
+    </aside>
+  );
+}
