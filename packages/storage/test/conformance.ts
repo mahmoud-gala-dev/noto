@@ -241,8 +241,12 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
         backgroundJson: JSON.stringify({ kind: 'preset', presetId: 'sand', opacity: 1 }),
         fontFamily: 'Cairo',
         fontSizePx: 17,
+        fontWeight: 600,
         fontColor: '#222222',
         lineHeight: 1.7,
+        letterSpacingPx: 0.4,
+        paragraphSpacingPx: 12,
+        textAlign: 'center',
         editorTheme: null,
         wordWrap: true,
         customJson: '{}',
@@ -251,6 +255,10 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       const prefs = await store.getDocumentPreferences(doc.id);
       expect(prefs?.fontFamily).toBe('Cairo');
       expect(prefs?.fontSizePx).toBe(17);
+      expect(prefs?.fontWeight).toBe(600);
+      expect(prefs?.letterSpacingPx).toBe(0.4);
+      expect(prefs?.paragraphSpacingPx).toBe(12);
+      expect(prefs?.textAlign).toBe('center');
       expect(prefs?.wordWrap).toBe(true);
       expect(JSON.parse(prefs?.backgroundJson ?? '{}')).toEqual({
         kind: 'preset',

@@ -4,6 +4,8 @@ import { TabStrip, type GroupView, type TabView } from './TabStrip';
 import { ContextMenuHost, type ContextMenuState } from './ContextMenuHost';
 
 export { ContextMenuHost } from './ContextMenuHost';
+export { AppearancePanel } from './AppearancePanel';
+export type { AppearancePanelProps } from './AppearancePanel';
 export { ConfirmDialog } from './ConfirmDialog';
 export type { ConfirmDialogProps } from './ConfirmDialog';
 export type { ContextMenuState } from './ContextMenuHost';
@@ -58,6 +60,10 @@ export interface ShellProps {
   onMoveTabToGroup: (tabId: string, groupId: string | null) => void;
   editor: React.ReactNode;
   contextMenu: React.ReactNode;
+  appearancePanel?: React.ReactNode;
+  editorSurfaceStyle?: Record<string, string>;
+  editorStyle?: Record<string, string>;
+  editorSurfaceClassName?: string;
   onTabContextMenu: (tabId: string, x: number, y: number) => void;
   onGroupContextMenu: (groupId: string, x: number, y: number) => void;
   onEditorContextMenu: (x: number, y: number) => void;
@@ -216,7 +222,7 @@ export function Shell(props: ShellProps) {
 
       <main className="noto-main">
         {props.activeTabId ? (
-          <section className="noto-editor" aria-label="Editor">
+          <section className="noto-editor" aria-label="Editor" style={props.editorStyle}>
             <input
               className="noto-title"
               value={props.title}
@@ -224,7 +230,10 @@ export function Shell(props: ShellProps) {
               onChange={(event) => props.onTitleChange(event.target.value)}
               aria-label="Document title"
             />
-            <div className="noto-editor-surface" onContextMenu={(event) => { event.preventDefault(); props.onEditorContextMenu(event.clientX, event.clientY); }}>{props.editor}</div>
+            <div
+              className={`noto-editor-surface ${props.editorSurfaceClassName ?? ''}`.trim()}
+              style={props.editorSurfaceStyle}
+              onContextMenu={(event) => { event.preventDefault(); props.onEditorContextMenu(event.clientX, event.clientY); }}>{props.editor}</div>
           </section>
         ) : (
           <section className="noto-empty">
@@ -269,6 +278,7 @@ export function Shell(props: ShellProps) {
       </footer>
 
       {props.contextMenu}
+      {props.appearancePanel}
 
       {props.about.open && (
         <div className="noto-modal-backdrop" role="presentation" onClick={props.about.onClose}>

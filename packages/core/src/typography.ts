@@ -1,6 +1,27 @@
 import { z } from 'zod';
 import { HEX_COLOR } from './contrast.js';
 
+/** The families the app renders. The web app bundles the three named ones. */
+export const FONT_FAMILIES = ['System', 'Cairo', 'Tajawal', 'Amiri', 'Serif', 'Monospace'] as const;
+export type FontFamily = (typeof FONT_FAMILIES)[number];
+
+const FONT_STACKS: Record<FontFamily, string> = {
+  System: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  Cairo: '"Cairo", ui-sans-serif, system-ui, sans-serif',
+  Tajawal: '"Tajawal", ui-sans-serif, system-ui, sans-serif',
+  Amiri: '"Amiri", "Times New Roman", serif',
+  Serif: 'Georgia, "Times New Roman", serif',
+  Monospace: 'ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace',
+};
+
+/** Anything outside the list resolves to the system stack, never to raw input. */
+export function fontStack(family: string | null | undefined): string {
+  if (family && (FONT_FAMILIES as readonly string[]).includes(family)) {
+    return FONT_STACKS[family as FontFamily];
+  }
+  return FONT_STACKS.System;
+}
+
 /** A font family is a name, never a CSS value: it must resolve in the bundled
  *  or system allowlist before it reaches a style object. */
 export const FontFamilySchema = z
@@ -52,7 +73,7 @@ export function resolveTypography(layers: readonly TypographyLayer[]): Typograph
 /** A style object, not a CSS string: nothing a user types becomes a declaration. */
 export function typographyToStyle(t: Typography): Record<string, string> {
   const style: Record<string, string> = {};
-  if (t.fontFamily) style.fontFamily = `"${t.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
+  if (t.fontFamily) style.fontFamily = fontStack(t.fontFamily);
   if (t.fontSizePx !== null) style.fontSize = `${t.fontSizePx}px`;
   if (t.fontWeight !== null) style.fontWeight = String(t.fontWeight);
   if (t.fontColor) style.color = t.fontColor;

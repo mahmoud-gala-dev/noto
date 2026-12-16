@@ -104,8 +104,12 @@ export interface DocumentPreferences {
   backgroundJson: string | null;
   fontFamily: string | null;
   fontSizePx: number | null;
+  fontWeight: number | null;
   fontColor: string | null;
   lineHeight: number | null;
+  letterSpacingPx: number | null;
+  paragraphSpacingPx: number | null;
+  textAlign: string | null;
   editorTheme: string | null;
   wordWrap: boolean | null;
   customJson: string;

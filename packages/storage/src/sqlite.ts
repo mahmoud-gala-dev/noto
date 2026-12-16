@@ -98,8 +98,13 @@ const asPreferences = (r: Row): DocumentPreferences => ({
   backgroundJson: (r.background_json as string | null) ?? null,
   fontFamily: (r.font_family as string | null) ?? null,
   fontSizePx: r.font_size_px === null || r.font_size_px === undefined ? null : Number(r.font_size_px),
+  fontWeight: r.font_weight === null || r.font_weight === undefined ? null : Number(r.font_weight),
   fontColor: (r.font_color as string | null) ?? null,
   lineHeight: r.line_height === null || r.line_height === undefined ? null : Number(r.line_height),
+  letterSpacingPx: r.letter_spacing_px === null || r.letter_spacing_px === undefined ? null : Number(r.letter_spacing_px),
+  paragraphSpacingPx:
+    r.paragraph_spacing_px === null || r.paragraph_spacing_px === undefined ? null : Number(r.paragraph_spacing_px),
+  textAlign: (r.text_align as string | null) ?? null,
   editorTheme: (r.editor_theme as string | null) ?? null,
   wordWrap: r.word_wrap === null || r.word_wrap === undefined ? null : bool(r.word_wrap),
   customJson: String(r.custom_json ?? '{}'),
@@ -534,16 +539,20 @@ export class SqliteStore implements StorePort {
   async setDocumentPreferences(prefs: DocumentPreferences): Promise<void> {
     this.conn
       .prepare(
-        `INSERT INTO document_preferences (document_id, background_json, font_family, font_size_px, font_color,
-           heading_colors_json, line_height, letter_spacing_px, paragraph_spacing_px, text_align, editor_theme,
-           word_wrap, custom_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?, ?, ?)
+        `INSERT INTO document_preferences (document_id, background_json, font_family, font_size_px, font_weight,
+           font_color, heading_colors_json, line_height, letter_spacing_px, paragraph_spacing_px, text_align,
+           editor_theme, word_wrap, custom_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(document_id) DO UPDATE SET
            background_json = excluded.background_json,
            font_family = excluded.font_family,
            font_size_px = excluded.font_size_px,
+           font_weight = excluded.font_weight,
            font_color = excluded.font_color,
            line_height = excluded.line_height,
+           letter_spacing_px = excluded.letter_spacing_px,
+           paragraph_spacing_px = excluded.paragraph_spacing_px,
+           text_align = excluded.text_align,
            editor_theme = excluded.editor_theme,
            word_wrap = excluded.word_wrap,
            custom_json = excluded.custom_json,
@@ -554,8 +563,12 @@ export class SqliteStore implements StorePort {
         prefs.backgroundJson,
         prefs.fontFamily,
         prefs.fontSizePx,
+        prefs.fontWeight,
         prefs.fontColor,
         prefs.lineHeight,
+        prefs.letterSpacingPx,
+        prefs.paragraphSpacingPx,
+        prefs.textAlign,
         prefs.editorTheme,
         prefs.wordWrap === null ? null : int(prefs.wordWrap),
         prefs.customJson,

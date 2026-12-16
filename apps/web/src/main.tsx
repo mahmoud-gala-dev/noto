@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import '@noto/ui/styles.css';
+import './fonts.css';
 import { App } from './App';
 import { createStore } from './store';
 

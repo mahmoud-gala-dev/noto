@@ -3,8 +3,15 @@ import {
   ClosedTabsStack,
   CommandRegistry,
   GROUP_PALETTE,
+  appearanceToStored,
+  appearanceToStyle,
   fitRichDocument,
   markdownToRich,
+  resolveDocumentAppearance,
+  storedToAppearance,
+  THEME_SURFACES,
+  type Background,
+  type TypographyLayer,
   richSwitchWarnings,
   richToMarkdown,
   type RichDocument,
@@ -27,6 +34,7 @@ import type { DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
 import {
   Shell,
+  AppearancePanel,
   ConfirmDialog,
   ContextMenuHost,
   type ContextMenuState,
@@ -94,6 +102,11 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [switchAsk, setSwitchAsk] = useState<{ tabId: string; reasons: RichSwitchWarning[] } | null>(null);
+  const [appearanceLayer, setAppearanceLayer] = useState<{ background: Background | null; typography: TypographyLayer }>({
+    background: null,
+    typography: {},
+  });
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [canReopen, setCanReopen] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [editorKey, setEditorKey] = useState(0);
@@ -744,6 +757,8 @@ export function App({ store, platform, windowControls }: AppProps) {
     r.register({ id: 'group.delete', scope: 'tabGroup', titleKey: 'action.deleteGroup', danger: true,
       enabled: () => groupsRef.current.length > 1,
       run: (ctx) => void deleteGroup(ctx.groupId) });
+    r.register({ id: 'document.appearance', scope: 'editor', titleKey: 'action.appearance', enabled: () => true,
+      run: () => setAppearanceOpen(true) });
     r.register({ id: 'editor.switchType', scope: 'editor', titleKey: 'action.changeEditorType', enabled: () => true,
       run: () => { const id = activeTabRef.current; if (id) void switchEditorTypeRef.current(id); } });
     r.register({ id: 'editor.selectAll', scope: 'editor', titleKey: 'action.selectAll', enabled: () => true,
@@ -886,6 +901,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSelect: () => activeTab && void switchEditorType(activeTab.id),
           },
           {
+            id: 'appearance',
+            label: t('action.appearance'),
+            disabled: !activeTab,
+            onSelect: () => setAppearanceOpen(true),
+          },
+          {
             id: 'wrap',
             label: t('action.wordWrap'),
             checked: wordWrap,
@@ -925,6 +946,96 @@ export function App({ store, platform, windowControls }: AppProps) {
 
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const lineCount = text.length === 0 ? 1 : text.split('\n').length;
+
+  // ---------------------------------------------------------- appearance ---
+  // The document on screen decides its own paint and typography; nothing here
+  // touches another document, and nothing here is global.
+  const activeDocumentId = activeTab?.documentId ?? null;
+  const activeDocumentIdRef = useRef<string | null>(null);
+  activeDocumentIdRef.current = activeDocumentId;
+  const appearanceLayerRef = useRef(appearanceLayer);
+  appearanceLayerRef.current = appearanceLayer;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeDocumentId) {
+      setAppearanceLayer({ background: null, typography: {} });
+      return;
+    }
+    void (async () => {
+      const prefs = await store.getDocumentPreferences(activeDocumentId).catch(() => null);
+      if (cancelled) return;
+      const stored = storedToAppearance(prefs);
+      setAppearanceLayer({ background: stored.background, typography: stored.typography });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDocumentId, store]);
+
+  const appearance = useMemo(() => resolveDocumentAppearance(appearanceLayer), [appearanceLayer]);
+  const appearanceStyle = useMemo(
+    () => appearanceToStyle(appearance, resolvedTheme === 'dark' ? THEME_SURFACES.dark : THEME_SURFACES.light),
+    [appearance, resolvedTheme],
+  );
+  const editorStyle = useMemo(
+    () => ({ ...appearanceStyle.surface, '--noto-doc-color': appearanceStyle.textColor }),
+    [appearanceStyle],
+  );
+  const editorSurfaceStyle = useMemo(() => {
+    const style: Record<string, string> = { ...appearanceStyle.surface };
+    if (appearanceStyle.text.fontFamily) style['--noto-doc-font'] = appearanceStyle.text.fontFamily;
+    if (appearanceStyle.text.fontSize) style['--noto-doc-size'] = appearanceStyle.text.fontSize;
+    if (appearanceStyle.text.lineHeight) style['--noto-doc-line'] = appearanceStyle.text.lineHeight;
+    style['--noto-doc-color'] = appearanceStyle.textColor;
+    if (appearanceStyle.text.textAlign) style.textAlign = appearanceStyle.text.textAlign;
+    return style;
+  }, [appearanceStyle]);
+
+  const appearanceTimer = useRef<number | null>(null);
+  const saveAppearance = useCallback(
+    (layer: { background: Background | null; typography: TypographyLayer }) => {
+      const documentId = activeDocumentIdRef.current;
+      if (!documentId) return;
+      if (appearanceTimer.current !== null) window.clearTimeout(appearanceTimer.current);
+      appearanceTimer.current = window.setTimeout(() => {
+        appearanceTimer.current = null;
+        const stored = appearanceToStored(resolveDocumentAppearance(layer));
+        void store
+          .setDocumentPreferences({
+            documentId,
+            ...stored,
+            editorTheme: null,
+            wordWrap: null,
+            customJson: '{}',
+            updatedAt: Date.now(),
+          })
+          .catch((error: unknown) => console.error('NOTO appearance save failed', error));
+      }, 250);
+    },
+    [store],
+  );
+
+  const updateAppearance = useCallback(
+    (patch: { background?: Background; typography?: TypographyLayer }) => {
+      const current = appearanceLayerRef.current;
+      const next = {
+        background: patch.background !== undefined ? patch.background : current.background,
+        typography: patch.typography ? { ...current.typography, ...patch.typography } : current.typography,
+      };
+      appearanceLayerRef.current = next;
+      setAppearanceLayer(next);
+      saveAppearance(next);
+    },
+    [saveAppearance],
+  );
+
+  const resetAppearance = useCallback(() => {
+    const next = { background: null, typography: {} };
+    appearanceLayerRef.current = next;
+    setAppearanceLayer(next);
+    saveAppearance(next);
+  }, [saveAppearance]);
 
   if (bootError) {
     return (
@@ -986,6 +1097,23 @@ export function App({ store, platform, windowControls }: AppProps) {
       onEditorContextMenu={openEditorMenu}
       renameRequestId={renameRequestId}
       contextMenu={<ContextMenuHost state={menu} t={t} onClose={() => setMenu(null)} />}
+      appearancePanel={
+        appearanceOpen && activeTab ? (
+          <AppearancePanel
+            t={t}
+            locale={locale}
+            background={appearance.background}
+            typography={appearance.typography}
+            contrast={{ ratio: appearanceStyle.requestedRatio, requestedColorRejected: appearanceStyle.requestedColorRejected }}
+            onChangeBackground={(background) => updateAppearance({ background })}
+            onChangeTypography={(typography) => updateAppearance({ typography })}
+            onReset={resetAppearance}
+            onClose={() => setAppearanceOpen(false)}
+          />
+        ) : null
+      }
+      editorSurfaceStyle={editorSurfaceStyle}
+      editorStyle={editorStyle}
       editor={
         activeTab?.editorType === 'rich' ? (
           <RichEditor
@@ -1025,7 +1153,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             initialSelection={activeTab.cursor}
             initialScrollTop={activeTab.cursor?.scrollTop ?? 0}
             dir={dir}
-            dark={resolvedTheme === 'dark'}
+            dark={resolvedTheme === 'dark' || appearanceStyle.darkSurface}
             wordWrap={wordWrap}
             ariaLabel="Document text"
           />

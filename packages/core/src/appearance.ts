@@ -1,0 +1,186 @@
+/**
+ * Per-document appearance: the background a document is painted on and the
+ * typography it is written in.
+ *
+ * Two rules hold everywhere in this file. A font is chosen from a list, never
+ * typed as CSS, so a document setting cannot inject a declaration. And a
+ * background is painted over the theme surface with its opacity blended into the
+ * colour, never by setting `opacity` on the element, which would fade the text
+ * along with the paint.
+ */
+
+import { BACKGROUND_PRESETS, backgroundToStyle, type Background } from './background.js';
+import { BackgroundSchema } from './background.js';
+import { HEX_COLOR, contrastRatio, readableTextColor, relativeLuminance, type HexColor } from './contrast.js';
+import { resolveTypography, typographyToStyle, type Typography, type TypographyLayer } from './typography.js';
+export { FONT_FAMILIES, fontStack, type FontFamily } from './typography.js';
+
+export const DEFAULT_BACKGROUND: Background = { kind: 'inherit' };
+
+export const THEME_SURFACES = { light: '#ffffff', dark: '#1e1f22' } as const;
+
+export function mixHex(a: HexColor, b: HexColor, t: number): HexColor {
+  if (!HEX_COLOR.test(a) || !HEX_COLOR.test(b)) return a;
+  const weight = Math.min(1, Math.max(0, t));
+  const channel = (offset: number) => {
+    const from = parseInt(a.slice(1 + offset * 2, 3 + offset * 2), 16);
+    const to = parseInt(b.slice(1 + offset * 2, 3 + offset * 2), 16);
+    return Math.round(from + (to - from) * weight)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}
+
+/** The colour a background reads as. Null means "whatever the theme is". */
+export function backgroundSurface(background: Background): HexColor | null {
+  switch (background.kind) {
+    case 'inherit':
+      return null;
+    case 'preset': {
+      const preset = BACKGROUND_PRESETS[background.presetId];
+      return preset.kind === 'gradient' ? mixHex(preset.from ?? '#ffffff', preset.to ?? '#ffffff', 0.5) : (preset.color ?? '#ffffff');
+    }
+    case 'solid':
+      return background.color;
+    case 'gradient':
+      return mixHex(background.from, background.to, 0.5);
+  }
+}
+
+/** Style for the pane behind the text. Opacity is blended, not applied. */
+export function backgroundPaint(background: Background, base: HexColor): Record<string, string> {
+  switch (background.kind) {
+    case 'inherit':
+      return {};
+    case 'preset': {
+      const preset = BACKGROUND_PRESETS[background.presetId];
+      if (preset.kind === 'gradient') {
+        return {
+          backgroundImage: `linear-gradient(${preset.angleDeg ?? 180}deg, ${mixHex(base, preset.from ?? '#ffffff', background.opacity)}, ${mixHex(base, preset.to ?? '#ffffff', background.opacity)})`,
+        };
+      }
+      return { backgroundColor: mixHex(base, preset.color ?? '#ffffff', background.opacity) };
+    }
+    case 'solid':
+      return { backgroundColor: mixHex(base, background.color, background.opacity) };
+    case 'gradient':
+      return {
+        backgroundImage: `linear-gradient(${background.angleDeg}deg, ${mixHex(base, background.from, background.opacity)}, ${mixHex(base, background.to, background.opacity)})`,
+      };
+  }
+}
+
+export interface DocumentAppearance {
+  background: Background;
+  typography: Typography;
+}
+
+export interface AppearanceStyle {
+  /** Background declarations for the editor pane. */
+  surface: Record<string, string>;
+  /** Typography declarations, including the colour actually used. */
+  text: Record<string, string>;
+  textColor: HexColor;
+  ratio: number;
+  /** The ratio the colour the user picked would have had, when it was replaced. */
+  requestedRatio: number;
+  meetsMinimum: boolean;
+  /** True when the colour the user picked failed contrast and was replaced. */
+  requestedColorRejected: boolean;
+  darkSurface: boolean;
+}
+
+export function resolveDocumentAppearance(
+  layer: { background?: Background | null; typography?: TypographyLayer | null },
+  defaults: TypographyLayer = {},
+): DocumentAppearance {
+  return {
+    background: layer.background ?? DEFAULT_BACKGROUND,
+    // resolveTypography gives the last layer priority, so the document goes last.
+    typography: resolveTypography([defaults, layer.typography ?? {}]),
+  };
+}
+
+export function appearanceToStyle(
+  appearance: DocumentAppearance,
+  themeSurface: HexColor = THEME_SURFACES.light,
+  minimum = 4.5,
+): AppearanceStyle {
+  const surface = backgroundSurface(appearance.background) ?? themeSurface;
+  const read = readableTextColor(surface, appearance.typography.fontColor ?? undefined, minimum);
+  return {
+    surface: backgroundPaint(appearance.background, themeSurface),
+    text: typographyToStyle({ ...appearance.typography, fontColor: read.color }),
+    textColor: read.color,
+    ratio: Math.round(read.ratio * 100) / 100,
+    requestedRatio: appearance.typography.fontColor
+      ? Math.round(contrastRatio(surface, appearance.typography.fontColor) * 100) / 100
+      : Math.round(read.ratio * 100) / 100,
+    meetsMinimum: read.meetsMinimum,
+    requestedColorRejected: Boolean(appearance.typography.fontColor) && read.color !== appearance.typography.fontColor,
+    darkSurface: relativeLuminance(surface) < 0.4,
+  };
+}
+
+/** The columns a document's preferences are stored in. */
+export interface StoredAppearance {
+  backgroundJson: string | null;
+  fontFamily: string | null;
+  fontSizePx: number | null;
+  fontWeight: number | null;
+  fontColor: string | null;
+  lineHeight: number | null;
+  letterSpacingPx: number | null;
+  paragraphSpacingPx: number | null;
+  textAlign: string | null;
+}
+
+/** Stored rows in, layers out. A corrupt or unknown background reads as inherit. */
+export function storedToAppearance(stored: Partial<StoredAppearance> | null): {
+  background: Background | null;
+  typography: TypographyLayer;
+} {
+  if (!stored) return { background: null, typography: {} };
+  let background: Background | null = null;
+  if (stored.backgroundJson) {
+    try {
+      const parsed = BackgroundSchema.safeParse(JSON.parse(stored.backgroundJson));
+      background = parsed.success ? parsed.data : null;
+    } catch {
+      background = null;
+    }
+  }
+  const typography: TypographyLayer = {};
+  if (stored.fontFamily) typography.fontFamily = stored.fontFamily;
+  if (stored.fontSizePx !== null && stored.fontSizePx !== undefined) typography.fontSizePx = stored.fontSizePx;
+  if (stored.fontWeight !== null && stored.fontWeight !== undefined) {
+    typography.fontWeight = stored.fontWeight as Typography['fontWeight'];
+  }
+  if (stored.fontColor) typography.fontColor = stored.fontColor;
+  if (stored.lineHeight !== null && stored.lineHeight !== undefined) typography.lineHeight = stored.lineHeight;
+  if (stored.letterSpacingPx !== null && stored.letterSpacingPx !== undefined) {
+    typography.letterSpacingPx = stored.letterSpacingPx;
+  }
+  if (stored.paragraphSpacingPx !== null && stored.paragraphSpacingPx !== undefined) {
+    typography.paragraphSpacingPx = stored.paragraphSpacingPx;
+  }
+  if (stored.textAlign) typography.textAlign = stored.textAlign as Typography['textAlign'];
+  return { background, typography };
+}
+
+/** Layers in, columns out, so a save never drops a field the panel can set. */
+export function appearanceToStored(appearance: DocumentAppearance): StoredAppearance {
+  const t = appearance.typography;
+  return {
+    backgroundJson: appearance.background.kind === 'inherit' ? null : JSON.stringify(appearance.background),
+    fontFamily: t.fontFamily,
+    fontSizePx: t.fontSizePx,
+    fontWeight: t.fontWeight,
+    fontColor: t.fontColor,
+    lineHeight: t.lineHeight,
+    letterSpacingPx: t.letterSpacingPx,
+    paragraphSpacingPx: t.paragraphSpacingPx,
+    textAlign: t.textAlign,
+  };
+}

@@ -45,13 +45,13 @@ const themeFor = (dark: boolean) =>
     {
       '&': {
         height: '100%',
-        fontSize: '14px',
+        fontSize: 'var(--noto-doc-size, 14px)',
         backgroundColor: 'transparent',
-        color: 'var(--noto-text)',
+        color: 'var(--noto-doc-color, var(--noto-text))',
       },
       '.cm-scroller': {
-        fontFamily: 'var(--noto-mono)',
-        lineHeight: '1.7',
+        fontFamily: 'var(--noto-doc-font, var(--noto-mono))',
+        lineHeight: 'var(--noto-doc-line, 1.7)',
         paddingBlock: '12px',
       },
       '.cm-content': { caretColor: 'var(--noto-accent)', paddingBlock: '4px', paddingInline: '10px' },
