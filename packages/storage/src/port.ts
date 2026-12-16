@@ -19,6 +19,8 @@ export interface BodyInput {
   text: string;
   richJson?: string | null;
   format: 'text' | 'rich';
+  /** True when the rich snapshot no longer matches the text (edited in code mode). */
+  richStale?: boolean;
 }
 
 export interface NewGroupInput {

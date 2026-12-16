@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
         '@noto/storage/sqlite': r('../../packages/storage/src/sqlite.ts'),
         '@noto/storage/dexie': r('../../packages/storage/src/dexie.ts'),
         '@noto/storage': r('../../packages/storage/src/index.ts'),
-        '@noto/editor': r('../../packages/editor/src/index.tsx'),
+        '@noto/editor': r('../../packages/editor/src/index.ts'),
         '@noto/ui/styles.css': r('../../packages/ui/src/styles.css'),
         '@noto/ui': r('../../packages/ui/src/index.tsx'),
       },

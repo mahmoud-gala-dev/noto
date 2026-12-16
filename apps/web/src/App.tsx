@@ -3,6 +3,12 @@ import {
   ClosedTabsStack,
   CommandRegistry,
   GROUP_PALETTE,
+  fitRichDocument,
+  markdownToRich,
+  richSwitchWarnings,
+  richToMarkdown,
+  type RichDocument,
+  type RichSwitchWarning,
   groupColor,
   groupTabs,
   nextActiveId,
@@ -15,12 +21,13 @@ import {
   sortTabs,
   type ClosedTabRecord,
 } from '@noto/core';
-import { CodeEditor } from '@noto/editor';
+import { CodeEditor, RichEditor } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
 import type { DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
 import {
   Shell,
+  ConfirmDialog,
   ContextMenuHost,
   type ContextMenuState,
   type GroupView,
@@ -86,12 +93,17 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [rev, setRev] = useState(1);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [switchAsk, setSwitchAsk] = useState<{ tabId: string; reasons: RichSwitchWarning[] } | null>(null);
   const [canReopen, setCanReopen] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
+  const switchEditorTypeRef = useRef<(id: string) => Promise<void>>(async () => undefined);
+  const richRef = useRef<RichDocument | null>(null);
   const [renameRequestId, setRenameRequestId] = useState<string | null>(null);
 
   const t = useMemo(() => createTranslator(locale), [locale]);
   const dir = directionFor(locale);
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
 
   const workspaceRef = useRef<string | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -123,6 +135,17 @@ export function App({ store, platform, windowControls }: AppProps) {
   }, []);
 
   const applyRecord = useCallback((record: DocumentRecord) => {
+    const body = record.body;
+    if (body?.richJson) {
+      try {
+        richRef.current = JSON.parse(body.richJson) as RichDocument;
+      } catch {
+        richRef.current = markdownToRich(body.text ?? '');
+      }
+    } else {
+      richRef.current = markdownToRich(body?.text ?? '');
+    }
+    setEditorKey((key) => key + 1);
     docRef.current = record;
     revRef.current = record.rev;
     textRef.current = record.body?.text ?? '';
@@ -150,8 +173,22 @@ export function App({ store, platform, windowControls }: AppProps) {
     setSaveState('saving');
     try {
       let record = current;
-      if (bodyChanged) {
-        record = await store.saveBody(current.id, { text: nextText, format: 'text' }, revRef.current);
+      if (bodyChanged || titleChanged) {
+        const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+        const isRich = tab?.editorType === 'rich';
+        const snapshot = richRef.current;
+        const snapshotMarkdown = snapshot ? richToMarkdown(snapshot) : null;
+        const richStale = !isRich && snapshotMarkdown !== null && snapshotMarkdown !== nextText;
+        record = await store.saveBody(
+          current.id,
+          {
+            text: nextText,
+            richJson: snapshot ? JSON.stringify(snapshot) : null,
+            format: isRich ? 'rich' : 'text',
+            richStale,
+          },
+          revRef.current,
+        );
       }
       if (titleChanged) {
         const renamed = await store.renameDocument(record.id, nextTitle);
@@ -707,6 +744,8 @@ export function App({ store, platform, windowControls }: AppProps) {
     r.register({ id: 'group.delete', scope: 'tabGroup', titleKey: 'action.deleteGroup', danger: true,
       enabled: () => groupsRef.current.length > 1,
       run: (ctx) => void deleteGroup(ctx.groupId) });
+    r.register({ id: 'editor.switchType', scope: 'editor', titleKey: 'action.changeEditorType', enabled: () => true,
+      run: () => { const id = activeTabRef.current; if (id) void switchEditorTypeRef.current(id); } });
     r.register({ id: 'editor.selectAll', scope: 'editor', titleKey: 'action.selectAll', enabled: () => true,
       run: () => { document.execCommand('selectAll'); } });
     r.register({ id: 'editor.copy', scope: 'editor', titleKey: 'action.copy', enabled: (ctx) => ctx.hasSelection,
@@ -715,6 +754,62 @@ export function App({ store, platform, windowControls }: AppProps) {
       run: () => { document.execCommand('cut'); } });
     return r;
   }, [closeMany, closeTabById, deleteGroup, duplicateTab, moveTabToGroup, resolvedTheme, togglePin, updateGroup]);
+
+  const applyEditorSwitch = useCallback(
+    async (tabId: string, nextType: 'rich' | 'plain', options: { normalise?: boolean } = {}) => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      await persist().catch(() => undefined);
+      if (nextType === 'rich') {
+        const snapshot = richRef.current;
+        const projection = snapshot ? richToMarkdown(snapshot) : null;
+        const kept = snapshot && projection === textRef.current ? snapshot : markdownToRich(textRef.current);
+        richRef.current = options.normalise ? fitRichDocument(kept) : kept;
+        if (options.normalise) {
+          // The user accepted the simplification, so the text matches the rich
+          // view from here on instead of drifting until the first edit.
+          textRef.current = richToMarkdown(richRef.current);
+          setText(textRef.current);
+        }
+      }
+      await store.upsertTab({
+        id: tab.id,
+        sessionId: sessionRef.current ?? '',
+        documentId: tab.documentId,
+        groupId: tab.groupId,
+        position: tab.position,
+        pinned: tab.pinned,
+        editorType: nextType,
+        cursorJson: tab.cursor ? JSON.stringify({ anchor: tab.cursor.anchor, head: tab.cursor.head }) : null,
+        scrollTop: tab.cursor?.scrollTop ?? 0,
+        dirty: tab.dirty,
+      });
+      setTabsAndRef(tabsRef.current.map((candidate) => (candidate.id === tabId ? { ...candidate, editorType: nextType } : candidate)));
+      setEditorKey((key) => key + 1);
+      setSaveState('unsaved');
+      scheduleSave();
+    },
+    [persist, scheduleSave, setTabsAndRef, store],
+  );
+
+  const switchEditorType = useCallback(
+    async (tabId: string) => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+      if (!tab) return;
+      const nextType = tab.editorType === 'rich' ? 'plain' : 'rich';
+      if (nextType === 'rich') {
+        // Code to rich can change the text: ask before it happens, never after.
+        const reasons = richSwitchWarnings(textRef.current);
+        if (reasons.length > 0) {
+          setSwitchAsk({ tabId, reasons });
+          return;
+        }
+      }
+      await applyEditorSwitch(tabId, nextType);
+    },
+    [applyEditorSwitch],
+  );
+  switchEditorTypeRef.current = switchEditorType;
 
   const openTabMenu = useCallback((tabId: string, x: number, y: number) => {
     const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
@@ -785,6 +880,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSelect: () => setTheme('system'),
           },
           {
+            id: 'editorType',
+            label: t('action.changeEditorType'),
+            disabled: !activeTab,
+            onSelect: () => activeTab && void switchEditorType(activeTab.id),
+          },
+          {
             id: 'wrap',
             label: t('action.wordWrap'),
             checked: wordWrap,
@@ -810,7 +911,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         items: [{ id: 'about', label: t('about.title'), onSelect: () => setAboutOpen(true) }],
       },
     ],
-    [addDocument, canReopen, locale, reopenClosed, saveNow, t, theme, wordWrap],
+    [activeTab, addDocument, canReopen, locale, reopenClosed, saveNow, switchEditorType, t, theme, wordWrap],
   );
 
   const tabViews: TabView[] = tabs.map((tab) => ({
@@ -822,7 +923,6 @@ export function App({ store, platform, windowControls }: AppProps) {
     position: tab.position,
   }));
 
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const lineCount = text.length === 0 ? 1 : text.split('\n').length;
 
@@ -840,6 +940,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   }
 
   return (
+    <>
     <Shell
       t={t}
       locale={locale}
@@ -886,7 +987,22 @@ export function App({ store, platform, windowControls }: AppProps) {
       renameRequestId={renameRequestId}
       contextMenu={<ContextMenuHost state={menu} t={t} onClose={() => setMenu(null)} />}
       editor={
-        activeTab ? (
+        activeTab?.editorType === 'rich' ? (
+          <RichEditor
+            key={`${activeTab.id}:${editorKey}`}
+            documentKey={`${activeTab.id}:${editorKey}`}
+            content={richRef.current ?? markdownToRich(text)}
+            dir={dir}
+            ariaLabel="Rich document text"
+            onChange={(json, markdown) => {
+              richRef.current = json;
+              textRef.current = markdown;
+              setText(markdown);
+              setSaveState('unsaved');
+              scheduleSave();
+            }}
+          />
+        ) : activeTab ? (
           <CodeEditor
             key={activeTab.id}
             value={text}
@@ -935,5 +1051,21 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       windowControls={windowControls}
     />
+    <ConfirmDialog
+      open={switchAsk !== null}
+      title={t('confirm.switchRich.title')}
+      body={t('confirm.switchRich.body', {
+        reasons: (switchAsk?.reasons ?? []).map((reason) => t(`richLoss.${reason}`)).join(locale === 'ar' ? '، ' : ', '),
+      })}
+      confirmLabel={t('action.continue')}
+      cancelLabel={t('action.cancel')}
+      onConfirm={() => {
+        const ask = switchAsk;
+        setSwitchAsk(null);
+        if (ask) void applyEditorSwitch(ask.tabId, 'rich', { normalise: true });
+      }}
+      onCancel={() => setSwitchAsk(null)}
+    />
+    </>
   );
 }

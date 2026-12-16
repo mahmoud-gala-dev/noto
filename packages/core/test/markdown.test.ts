@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markdownToRich, richToMarkdown } from '@noto/core';
+import { fitRichDocument, markdownToRich, richSwitchWarnings, richToMarkdown } from '@noto/core';
 
 describe('markdown to rich', () => {
   it('parses headings, paragraphs and inline marks', () => {
@@ -54,5 +54,45 @@ describe('rich to markdown', () => {
       content: [{ type: 'unknownThing', content: [{ type: 'text', text: 'keep me' }] }],
     };
     expect(richToMarkdown(doc)).toBe('keep me');
+  });
+});
+
+describe('switch warnings', () => {
+  it('says nothing for text the rich editor represents exactly', () => {
+    expect(richSwitchWarnings('# Title\n\nSome **bold** text.\n\n- one\n- two')).toEqual([]);
+    expect(richSwitchWarnings('plain words\n\nsecond paragraph')).toEqual([]);
+  });
+
+  it('names each construct the rich schema cannot hold', () => {
+    expect(richSwitchWarnings('#### Deep')).toEqual(['heading']);
+    expect(richSwitchWarnings('![shot](./a.png)')).toEqual(['image']);
+    expect(richSwitchWarnings('- [ ] todo')).toEqual(['task']);
+    expect(richSwitchWarnings('- one\n  - nested')).toEqual(['nestedList']);
+    expect(richSwitchWarnings('| a | b |\n| --- | --- |\n| 1 | 2 |')).toEqual(['table']);
+  });
+
+  it('reports every reason at once, in a stable order', () => {
+    const text = '#### Deep\n\n| a | b |\n| --- | --- |\n\n![x](./x.png)\n\n- [ ] todo\n- a\n  - b';
+    expect(richSwitchWarnings(text)).toEqual(['heading', 'table', 'image', 'task', 'nestedList']);
+  });
+});
+
+describe('fitting a document to the rich schema', () => {
+  it('clamps heading levels to the three the editor offers', () => {
+    const fitted = fitRichDocument(markdownToRich('#### Deep'));
+    expect(fitted.content[0]?.attrs?.level).toBe(3);
+    expect(richToMarkdown(fitted)).toBe('### Deep');
+  });
+
+  it('keeps an unknown block as a paragraph instead of dropping its text', () => {
+    const doc = { type: 'doc' as const, content: [{ type: 'table', content: [{ type: 'text' as const, text: 'cell' }] }] };
+    const fitted = fitRichDocument(doc);
+    expect(fitted.content[0]?.type).toBe('paragraph');
+    expect(richToMarkdown(fitted)).toBe('cell');
+  });
+
+  it('leaves a supported document untouched', () => {
+    const doc = markdownToRich('# Title\n\n- one\n- two');
+    expect(fitRichDocument(doc)).toEqual(doc);
   });
 });

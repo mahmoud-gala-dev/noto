@@ -4,6 +4,8 @@ import { TabStrip, type GroupView, type TabView } from './TabStrip';
 import { ContextMenuHost, type ContextMenuState } from './ContextMenuHost';
 
 export { ContextMenuHost } from './ContextMenuHost';
+export { ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';
 export type { ContextMenuState } from './ContextMenuHost';
 
 export type { TabView, GroupView } from './TabStrip';

@@ -285,15 +285,15 @@ export class SqliteStore implements StorePort {
       this.conn
         .prepare(
           `INSERT INTO document_bodies (document_id, body_text, body_rich_json, format, rich_stale, updated_at)
-           VALUES (?, ?, ?, ?, 0, ?)
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(document_id) DO UPDATE SET
              body_text = excluded.body_text,
              body_rich_json = excluded.body_rich_json,
              format = excluded.format,
-             rich_stale = 0,
+             rich_stale = excluded.rich_stale,
              updated_at = excluded.updated_at`,
         )
-        .run(documentId, body.text, body.richJson ?? null, body.format, now);
+        .run(documentId, body.text, body.richJson ?? null, body.format, int(body.richStale ?? false), now);
       this.conn
         .prepare("UPDATE documents SET rev = rev + 1, updated_at = ?, body_state = 'clean' WHERE id = ?")
         .run(now, documentId);

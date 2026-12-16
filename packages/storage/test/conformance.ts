@@ -81,6 +81,33 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(reloaded?.body?.text).toBe('body');
     });
 
+    it('stores both representations of a document and the stale flag', async () => {
+      const workspace = await store.ensureDefaultWorkspace();
+      const doc = await store.createDocument({ workspaceId: workspace.id });
+      const richJson = JSON.stringify({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello', marks: [{ type: 'bold' }] }] }],
+      });
+      const saved = await store.saveBody(
+        doc.id,
+        { text: '**hello**', richJson, format: 'rich' },
+        doc.rev,
+      );
+      expect(saved.body?.format).toBe('rich');
+      expect(saved.body?.richJson).toBe(richJson);
+      expect(saved.body?.richStale).toBe(false);
+
+      const stale = await store.saveBody(
+        doc.id,
+        { text: '**hello** plus an edit', richJson, format: 'text', richStale: true },
+        saved.rev,
+      );
+      expect(stale.body?.format).toBe('text');
+      expect(stale.body?.richStale).toBe(true);
+      expect(stale.body?.text).toBe('**hello** plus an edit');
+      expect(stale.body?.richJson).toBe(richJson);
+    });
+
     it('keeps a saved body after reopening the store', async () => {
       const workspace = await store.ensureDefaultWorkspace();
       const doc = await store.createDocument({ workspaceId: workspace.id });

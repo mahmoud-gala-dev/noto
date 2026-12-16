@@ -264,3 +264,70 @@ export function richToMarkdown(doc: RichNode): string {
   walk(doc);
   return blocks.join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd();
 }
+
+/** Constructs the rich editor cannot represent, in the order they are reported. */
+export type RichSwitchWarning = 'heading' | 'table' | 'image' | 'task' | 'nestedList';
+
+/**
+ * What a switch from code to rich text would change. Each entry names a
+ * construct the rich schema has no node for, so the rich view shows it
+ * flattened. Used to ask before a conversion instead of silently altering text.
+ */
+export function richSwitchWarnings(markdown: string): RichSwitchWarning[] {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const warnings: RichSwitchWarning[] = [];
+  if (lines.some((line) => /^#{4,6}\s/.test(line))) warnings.push('heading');
+  const tableRows = lines.filter((line) => (line.match(/\|/g) ?? []).length >= 2).length;
+  const tableDivider = lines.some((line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line));
+  if (tableRows >= 2 && tableDivider) warnings.push('table');
+  if (/!\[[^\]]*\]\([^)]*\)/.test(markdown)) warnings.push('image');
+  if (lines.some((line) => /^\s*[-*+]\s+\[[ xX]\]\s/.test(line))) warnings.push('task');
+  if (lines.some((line) => /^\s{2,}([-*+]|\d+\.)\s/.test(line))) warnings.push('nestedList');
+  return warnings;
+}
+
+const RICH_NODE_TYPES = new Set([
+  'doc',
+  'paragraph',
+  'heading',
+  'text',
+  'hardBreak',
+  'bulletList',
+  'orderedList',
+  'listItem',
+  'blockquote',
+  'codeBlock',
+  'horizontalRule',
+]);
+
+/**
+ * Tiptap rejects a document that holds a node its schema does not know, so the
+ * bridge's output is fitted before it reaches the editor: heading levels are
+ * clamped to 1-3, and an unknown block keeps its text as a paragraph instead of
+ * taking the whole editor down.
+ */
+export function fitRichDocument(doc: RichDocument): RichDocument {
+  const fitNode = (node: RichNode): RichNode | null => {
+    if (node.type === 'text') return node;
+    if (node.type === 'heading') {
+      const level = Math.min(3, Math.max(1, Number(node.attrs?.level ?? 1) || 1));
+      return { ...node, attrs: { ...node.attrs, level }, content: fitContent(node.content) };
+    }
+    if (!RICH_NODE_TYPES.has(node.type)) {
+      const text = richToMarkdown(node).trim();
+      return text ? { type: 'paragraph', content: [{ type: 'text', text }] } : null;
+    }
+    const content = fitContent(node.content);
+    if (node.type === 'doc') return { type: 'doc', content };
+    return { ...node, ...(node.content ? { content } : {}) };
+  };
+  const fitContent = (nodes: readonly RichNode[] | undefined): RichNode[] => {
+    const out: RichNode[] = [];
+    for (const node of nodes ?? []) {
+      const fitted = fitNode(node);
+      if (fitted) out.push(fitted);
+    }
+    return out;
+  };
+  return { type: 'doc', content: fitContent(doc.content) };
+}

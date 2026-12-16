@@ -161,7 +161,7 @@ export class DexieStore implements StorePort {
         text: body.text,
         richJson: body.richJson ?? null,
         format: body.format,
-        richStale: false,
+        richStale: body.richStale ?? false,
         updatedAt: now,
       });
       await this.conn.documents.update(documentId, { rev: doc.rev + 1, updatedAt: now });

@@ -60,6 +60,17 @@ const en: Catalogue = {
   'action.selectAll': 'Select all',
   'action.copy': 'Copy',
   'action.cut': 'Cut',
+  'action.changeEditorType': 'Rich text or code',
+  'action.cancel': 'Cancel',
+  'action.continue': 'Switch anyway',
+  'confirm.switchRich.title': 'Switch to rich text?',
+  'confirm.switchRich.body':
+    'The rich editor cannot represent everything in this text ({reasons}). Switching simplifies those parts and updates the text to match the rich view.',
+  'richLoss.heading': 'headings deeper than level 3',
+  'richLoss.table': 'tables',
+  'richLoss.image': 'images',
+  'richLoss.task': 'task list items',
+  'richLoss.nestedList': 'nested lists',
 };
 
 const ar: Catalogue = {
@@ -112,6 +123,17 @@ const ar: Catalogue = {
   'action.selectAll': 'حدد الكل',
   'action.copy': 'انسخ',
   'action.cut': 'قص',
+  'action.changeEditorType': 'نص غني أو كود',
+  'action.cancel': 'إلغاء',
+  'action.continue': 'حوّل برضه',
+  'confirm.switchRich.title': 'تحويل لنص غني؟',
+  'confirm.switchRich.body':
+    'محرر النص الغني مش بيمثل كل حاجة في النص ده ({reasons}). التحويل هيبسط الأجزاء دي والنص هيتحدّث على شكله في وضع النص الغني.',
+  'richLoss.heading': 'عناوين أعمق من المستوى ٣',
+  'richLoss.table': 'جداول',
+  'richLoss.image': 'صور',
+  'richLoss.task': 'عناصر مهام',
+  'richLoss.nestedList': 'قوائم متداخلة',
 };
 
 const catalogues: Record<Locale, Catalogue> = { en, ar };
