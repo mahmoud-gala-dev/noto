@@ -10,17 +10,21 @@ import type {
   TabGroup,
   Workspace,
 } from '@noto/shared-types';
+import { createHash } from 'node:crypto';
+import { attachmentStorageKey } from '@noto/core';
 import { MIGRATIONS } from './migrations.js';
 import {
   GroupDefaultConflictError,
   RevConflictError,
   type BodyInput,
+  type NewAttachmentInput,
   type NewDocumentInput,
   type GroupPatch,
   type NewGroupInput,
   type StorePort,
   type TabInput,
 } from './port.js';
+import type { Attachment } from '@noto/shared-types';
 
 type Row = Record<string, unknown>;
 
@@ -527,6 +531,66 @@ export class SqliteStore implements StorePort {
          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
       )
       .run(key, JSON.stringify(value ?? null), nowMs());
+  }
+
+  async addAttachment(input: NewAttachmentInput): Promise<Attachment> {
+    const db = this.conn;
+    const bytes = input.bytes;
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const id = newId();
+    const now = nowMs();
+    const record: Attachment = {
+      id,
+      documentId: input.documentId,
+      filename: input.filename,
+      mimeType: input.mimeType,
+      byteSize: bytes.byteLength,
+      sha256,
+      storageKey: attachmentStorageKey(sha256, input.filename),
+      createdAt: now,
+    };
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `INSERT INTO attachments (id, document_id, filename, mime_type, byte_size, sha256, storage_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, record.documentId, record.filename, record.mimeType, record.byteSize, sha256, record.storageKey, now, now);
+      db.prepare('INSERT INTO attachment_bytes (attachment_id, bytes) VALUES (?, ?)').run(id, bytes);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    return record;
+  }
+
+  async listAttachments(documentId: string): Promise<Attachment[]> {
+    const rows = this.conn
+      .prepare('SELECT * FROM attachments WHERE document_id = ? ORDER BY created_at ASC, id ASC')
+      .all(documentId) as Row[];
+    return rows.map((row) => ({
+      id: String(row.id),
+      documentId: String(row.document_id),
+      filename: String(row.filename),
+      mimeType: String(row.mime_type),
+      byteSize: Number(row.byte_size),
+      sha256: String(row.sha256),
+      storageKey: String(row.storage_key),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  async getAttachmentBytes(id: string): Promise<Uint8Array | null> {
+    const row = this.conn.prepare('SELECT bytes FROM attachment_bytes WHERE attachment_id = ?').get(id) as
+      | Row
+      | undefined;
+    const bytes = row?.bytes;
+    if (bytes instanceof Uint8Array) return bytes;
+    return null;
+  }
+
+  async deleteAttachment(id: string): Promise<void> {
+    this.conn.prepare('DELETE FROM attachments WHERE id = ?').run(id);
   }
 
   async getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null> {

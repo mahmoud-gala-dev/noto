@@ -73,6 +73,17 @@ export const storeSchemas = {
   deleteGroup: z.tuple([z.string().min(1)]),
   getPreference: z.tuple([z.string().min(1)]),
   setPreference: z.tuple([z.string().min(1), z.unknown()]),
+  addAttachment: z.tuple([
+    z.object({
+      documentId: z.string().min(1),
+      filename: z.string().min(1).max(200),
+      mimeType: z.string().min(1).max(100),
+      bytes: z.instanceof(Uint8Array).refine((value) => value.byteLength <= 25 * 1024 * 1024, 'attachment too large'),
+    }),
+  ]),
+  listAttachments: z.tuple([z.string().min(1)]),
+  getAttachmentBytes: z.tuple([z.string().min(1)]),
+  deleteAttachment: z.tuple([z.string().min(1)]),
   getDocumentPreferences: z.tuple([z.string().min(1)]),
   setDocumentPreferences: z.tuple([
     z.object({

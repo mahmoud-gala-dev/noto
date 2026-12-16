@@ -3,11 +3,15 @@ import {
   ClosedTabsStack,
   CommandRegistry,
   GROUP_PALETTE,
+  MAX_ATTACHMENT_BYTES,
+  MAX_IMAGE_BYTES,
   appearanceToStored,
   appearanceToStyle,
   fitRichDocument,
   markdownToRich,
   resolveDocumentAppearance,
+  safeAttachmentName,
+  sniffImageType,
   storedToAppearance,
   THEME_SURFACES,
   type Background,
@@ -28,13 +32,14 @@ import {
   sortTabs,
   type ClosedTabRecord,
 } from '@noto/core';
-import { CodeEditor, RichEditor } from '@noto/editor';
+import { CodeEditor, RichEditor, type RichEditorHandle } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
-import type { DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
+import type { Attachment, DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
 import {
   Shell,
   AppearancePanel,
+  AttachmentsPanel,
   ConfirmDialog,
   ContextMenuHost,
   type ContextMenuState,
@@ -107,6 +112,12 @@ export function App({ store, platform, windowControls }: AppProps) {
     typography: {},
   });
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const richEditorRef = useRef<RichEditorHandle | null>(null);
+  const mediaUrlsRef = useRef<Map<string, string>>(new Map());
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [canReopen, setCanReopen] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [editorKey, setEditorKey] = useState(0);
@@ -901,6 +912,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSelect: () => activeTab && void switchEditorType(activeTab.id),
           },
           {
+            id: 'attachments',
+            label: t('action.attachments'),
+            disabled: !activeTab,
+            onSelect: () => setAttachmentsOpen(true),
+          },
+          {
             id: 'appearance',
             label: t('action.appearance'),
             disabled: !activeTab,
@@ -947,12 +964,97 @@ export function App({ store, platform, windowControls }: AppProps) {
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const lineCount = text.length === 0 ? 1 : text.split('\n').length;
 
-  // ---------------------------------------------------------- appearance ---
-  // The document on screen decides its own paint and typography; nothing here
-  // touches another document, and nothing here is global.
+  // ------------------------------------------------------ files and media ---
   const activeDocumentId = activeTab?.documentId ?? null;
   const activeDocumentIdRef = useRef<string | null>(null);
   activeDocumentIdRef.current = activeDocumentId;
+
+  const objectUrlFor = useCallback((bytes: Uint8Array, mimeType: string): string => {
+    return URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mimeType }));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeDocumentId) {
+      setAttachments([]);
+      return;
+    }
+    void (async () => {
+      const list = await store.listAttachments(activeDocumentId).catch(() => [] as Attachment[]);
+      if (cancelled) return;
+      setAttachments(list);
+      let resolvedAny = false;
+      for (const item of list) {
+        if (!item.mimeType.startsWith('image/') || mediaUrlsRef.current.has(item.id)) continue;
+        const bytes = await store.getAttachmentBytes(item.id).catch(() => null);
+        if (!bytes || cancelled) continue;
+        mediaUrlsRef.current.set(item.id, objectUrlFor(bytes, item.mimeType));
+        resolvedAny = true;
+      }
+      if (resolvedAny && !cancelled) setEditorKey((key) => key + 1);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDocumentId, objectUrlFor, store]);
+
+  const attachFile = useCallback(
+    async (file: File): Promise<{ id: string; filename: string } | null> => {
+      const documentId = activeDocumentIdRef.current;
+      if (!documentId) return null;
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setNotice(t('media.tooLarge'));
+        return null;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const sniffed = sniffImageType(bytes);
+      const claimsImage = file.type.startsWith('image/');
+      if (claimsImage && !sniffed) {
+        setNotice(t('media.notAnImage'));
+        return null;
+      }
+      if (sniffed && bytes.byteLength > MAX_IMAGE_BYTES) {
+        setNotice(t('media.imageTooLarge'));
+        return null;
+      }
+      const record = await store.addAttachment({
+        documentId,
+        filename: safeAttachmentName(file.name || 'file'),
+        mimeType: sniffed ?? (file.type || 'application/octet-stream'),
+        bytes,
+      });
+      if (sniffed) mediaUrlsRef.current.set(record.id, objectUrlFor(bytes, sniffed));
+      setAttachments((current) => [...current, record]);
+      return { id: record.id, filename: record.filename };
+    },
+    [objectUrlFor, store, t],
+  );
+
+  const resolveAttachment = useCallback((id: string): string | null => mediaUrlsRef.current.get(id) ?? null, []);
+
+  const deleteAttachment = useCallback(
+    async (attachment: Attachment) => {
+      await store.deleteAttachment(attachment.id).catch(() => undefined);
+      const url = mediaUrlsRef.current.get(attachment.id);
+      if (url) {
+        URL.revokeObjectURL(url);
+        mediaUrlsRef.current.delete(attachment.id);
+      }
+      setAttachments((current) => current.filter((item) => item.id !== attachment.id));
+    },
+    [store],
+  );
+
+  const addFilesFromPicker = useCallback(
+    async (files: File[]) => {
+      for (const file of files) await attachFile(file);
+    },
+    [attachFile],
+  );
+
+  // ---------------------------------------------------------- appearance ---
+  // The document on screen decides its own paint and typography; nothing here
+  // touches another document, and nothing here is global.
   const appearanceLayerRef = useRef(appearanceLayer);
   appearanceLayerRef.current = appearanceLayer;
 
@@ -1113,10 +1215,30 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       editorSurfaceStyle={editorSurfaceStyle}
+      attachmentsPanel={
+        attachmentsOpen && activeTab ? (
+          <AttachmentsPanel
+            t={t}
+            attachments={attachments}
+            onInsertImage={(attachment) => {
+              richEditorRef.current?.insertImage(attachment.id, attachment.filename);
+              setAttachmentsOpen(false);
+            }}
+            onDelete={(attachment) => void deleteAttachment(attachment)}
+            onAddFiles={() => fileInputRef.current?.click()}
+            onClose={() => setAttachmentsOpen(false)}
+          />
+        ) : null
+      }
+      notice={notice}
       editorStyle={editorStyle}
       editor={
         activeTab?.editorType === 'rich' ? (
           <RichEditor
+            ref={richEditorRef}
+            onAttachFile={attachFile}
+            resolveAttachment={resolveAttachment}
+            onNotice={(message) => setNotice(message)}
             key={`${activeTab.id}:${editorKey}`}
             documentKey={`${activeTab.id}:${editorKey}`}
             content={richRef.current ?? markdownToRich(text)}
@@ -1193,6 +1315,18 @@ export function App({ store, platform, windowControls }: AppProps) {
         if (ask) void applyEditorSwitch(ask.tabId, 'rich', { normalise: true });
       }}
       onCancel={() => setSwitchAsk(null)}
+    />
+    <input
+      ref={fileInputRef}
+      type="file"
+      multiple
+      className="noto-rich-file"
+      aria-label="Files"
+      onChange={(event) => {
+        const files = Array.from(event.target.files ?? []);
+        event.target.value = '';
+        void addFilesFromPicker(files);
+      }}
     />
     </>
   );

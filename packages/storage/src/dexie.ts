@@ -1,8 +1,9 @@
 import Dexie, { type Table } from 'dexie';
-import { newId, nowMs, positionAfter, positionFirst } from '@noto/core';
+import { attachmentStorageKey, newId, nowMs, positionAfter, positionFirst, sha256Hex } from '@noto/core';
 import type {
   DocumentBody,
   DocumentPreferences,
+  Attachment,
   DocumentRecord,
   DocumentSummary,
   Session,
@@ -14,6 +15,7 @@ import {
   GroupDefaultConflictError,
   RevConflictError,
   type BodyInput,
+  type NewAttachmentInput,
   type NewDocumentInput,
   type GroupPatch,
   type NewGroupInput,
@@ -36,6 +38,8 @@ class NotoDexie extends Dexie {
   groups!: Table<TabGroup, string>;
   preferences!: Table<PreferenceRow, string>;
   documentPreferences!: Table<DocumentPreferences, string>;
+  attachments!: Table<Attachment, string>;
+  attachmentBytes!: Table<{ attachmentId: string; bytes: Uint8Array }, string>;
 
   constructor(name: string) {
     super(name);
@@ -49,6 +53,10 @@ class NotoDexie extends Dexie {
       groups: 'id, workspaceId, position',
       preferences: 'key',
       documentPreferences: 'documentId',
+    });
+    this.version(2).stores({
+      attachments: 'id, documentId',
+      attachmentBytes: 'attachmentId',
     });
   }
 }
@@ -307,6 +315,42 @@ export class DexieStore implements StorePort {
 
   async setPreference(key: string, value: unknown): Promise<void> {
     await this.conn.preferences.put({ key, value: value ?? null, updatedAt: nowMs() });
+  }
+
+  async addAttachment(input: NewAttachmentInput): Promise<Attachment> {
+    const sha256 = await sha256Hex(input.bytes);
+    const record: Attachment = {
+      id: newId(),
+      documentId: input.documentId,
+      filename: input.filename,
+      mimeType: input.mimeType,
+      byteSize: input.bytes.byteLength,
+      sha256,
+      storageKey: attachmentStorageKey(sha256, input.filename),
+      createdAt: nowMs(),
+    };
+    await this.conn.transaction('rw', this.conn.attachments, this.conn.attachmentBytes, async () => {
+      await this.conn.attachments.put(record);
+      await this.conn.attachmentBytes.put({ attachmentId: record.id, bytes: input.bytes });
+    });
+    return record;
+  }
+
+  async listAttachments(documentId: string): Promise<Attachment[]> {
+    const rows = await this.conn.attachments.where('documentId').equals(documentId).toArray();
+    return rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  async getAttachmentBytes(id: string): Promise<Uint8Array | null> {
+    const row = await this.conn.attachmentBytes.get(id);
+    return row?.bytes ?? null;
+  }
+
+  async deleteAttachment(id: string): Promise<void> {
+    await this.conn.transaction('rw', this.conn.attachments, this.conn.attachmentBytes, async () => {
+      await this.conn.attachments.delete(id);
+      await this.conn.attachmentBytes.delete(id);
+    });
   }
 
   async getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null> {

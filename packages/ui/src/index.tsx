@@ -5,6 +5,8 @@ import { ContextMenuHost, type ContextMenuState } from './ContextMenuHost';
 
 export { ContextMenuHost } from './ContextMenuHost';
 export { AppearancePanel } from './AppearancePanel';
+export { AttachmentsPanel } from './AttachmentsPanel';
+export type { AttachmentsPanelProps } from './AttachmentsPanel';
 export type { AppearancePanelProps } from './AppearancePanel';
 export { ConfirmDialog } from './ConfirmDialog';
 export type { ConfirmDialogProps } from './ConfirmDialog';
@@ -61,6 +63,8 @@ export interface ShellProps {
   editor: React.ReactNode;
   contextMenu: React.ReactNode;
   appearancePanel?: React.ReactNode;
+  attachmentsPanel?: React.ReactNode;
+  notice?: string | null;
   editorSurfaceStyle?: Record<string, string>;
   editorStyle?: Record<string, string>;
   editorSurfaceClassName?: string;
@@ -279,6 +283,12 @@ export function Shell(props: ShellProps) {
 
       {props.contextMenu}
       {props.appearancePanel}
+      {props.attachmentsPanel}
+      {props.notice ? (
+        <div className="noto-notice" role="status">
+          {props.notice}
+        </div>
+      ) : null}
 
       {props.about.open && (
         <div className="noto-modal-backdrop" role="presentation" onClick={props.about.onClose}>

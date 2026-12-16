@@ -232,6 +232,34 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(await store.getPreference('theme')).toEqual({ mode: 'light' });
     });
 
+    it('stores attachment bytes and metadata, and deletes both', async () => {
+      const workspace = await store.ensureDefaultWorkspace();
+      const doc = await store.createDocument({ workspaceId: workspace.id });
+      const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+      const attachment = await store.addAttachment({
+        documentId: doc.id,
+        filename: 'shot.png',
+        mimeType: 'image/png',
+        bytes,
+      });
+      expect(attachment.byteSize).toBe(bytes.byteLength);
+      expect(attachment.sha256).toHaveLength(64);
+      expect(attachment.storageKey.startsWith(attachment.sha256)).toBe(true);
+
+      const listed = await store.listAttachments(doc.id);
+      expect(listed.map((item) => item.filename)).toEqual(['shot.png']);
+      const stored = await store.getAttachmentBytes(attachment.id);
+      expect(Array.from(stored ?? [])).toEqual(Array.from(bytes));
+
+      const again = await store.addAttachment({ documentId: doc.id, filename: 'copy.png', mimeType: 'image/png', bytes });
+      expect(again.sha256).toBe(attachment.sha256);
+      expect((await store.listAttachments(doc.id)).length).toBe(2);
+
+      await store.deleteAttachment(attachment.id);
+      expect((await store.listAttachments(doc.id)).map((item) => item.filename)).toEqual(['copy.png']);
+      expect(await store.getAttachmentBytes(attachment.id)).toBeNull();
+    });
+
     it('round-trips document preferences', async () => {
       const workspace = await store.ensureDefaultWorkspace();
       const doc = await store.createDocument({ workspaceId: workspace.id });

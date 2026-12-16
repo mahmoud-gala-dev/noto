@@ -1,4 +1,5 @@
 import type {
+  Attachment,
   DocumentPreferences,
   DocumentRecord,
   DocumentSummary,
@@ -21,6 +22,13 @@ export interface BodyInput {
   format: 'text' | 'rich';
   /** True when the rich snapshot no longer matches the text (edited in code mode). */
   richStale?: boolean;
+}
+
+export interface NewAttachmentInput {
+  documentId: string;
+  filename: string;
+  mimeType: string;
+  bytes: Uint8Array;
 }
 
 export interface NewGroupInput {
@@ -82,6 +90,11 @@ export interface StorePort {
 
   getPreference<T = unknown>(key: string): Promise<T | null>;
   setPreference(key: string, value: unknown): Promise<void>;
+  addAttachment(input: NewAttachmentInput): Promise<Attachment>;
+  listAttachments(documentId: string): Promise<Attachment[]>;
+  getAttachmentBytes(id: string): Promise<Uint8Array | null>;
+  deleteAttachment(id: string): Promise<void>;
+
   getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null>;
   setDocumentPreferences(prefs: DocumentPreferences): Promise<void>;
 }

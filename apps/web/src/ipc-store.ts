@@ -1,4 +1,5 @@
 import type {
+  Attachment,
   DocumentPreferences,
   DocumentRecord,
   DocumentSummary,
@@ -10,6 +11,7 @@ import type {
 import type {
   BodyInput,
   GroupPatch,
+  NewAttachmentInput,
   NewDocumentInput,
   NewGroupInput,
   StorePort,
@@ -106,6 +108,22 @@ export class IpcStore implements StorePort {
 
   setPreference(key: string, value: unknown): Promise<void> {
     return this.call('setPreference', key, value);
+  }
+
+  addAttachment(input: NewAttachmentInput): Promise<Attachment> {
+    return this.call('addAttachment', input);
+  }
+
+  listAttachments(documentId: string): Promise<Attachment[]> {
+    return this.call('listAttachments', documentId);
+  }
+
+  getAttachmentBytes(id: string): Promise<Uint8Array | null> {
+    return this.call('getAttachmentBytes', id);
+  }
+
+  deleteAttachment(id: string): Promise<void> {
+    return this.call('deleteAttachment', id);
   }
 
   getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null> {

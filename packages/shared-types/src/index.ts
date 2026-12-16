@@ -115,3 +115,16 @@ export interface DocumentPreferences {
   customJson: string;
   updatedAt: EpochMs;
 }
+
+/** A file stored beside a document. The bytes live in their own table; this is
+ *  the metadata the UI lists. */
+export interface Attachment {
+  id: Id;
+  documentId: Id;
+  filename: string;
+  mimeType: string;
+  byteSize: number;
+  sha256: string;
+  storageKey: string;
+  createdAt: EpochMs;
+}

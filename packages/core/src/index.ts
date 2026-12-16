@@ -9,3 +9,5 @@ export * from './tabs.js';
 export * from './groups.js';
 export * from './registry.js';
 export * from './markdown.js';
+export * from './media.js';
+export * from './hash.js';

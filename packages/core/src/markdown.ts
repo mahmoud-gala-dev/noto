@@ -110,6 +110,22 @@ export function markdownToRich(markdown: string): RichDocument {
       continue;
     }
 
+    const image = /^!\[([^\]]*)\]\(attachment:([A-Za-z0-9]{10,40})\)$/.exec(line);
+    if (image) {
+      flushParagraph(paragraph);
+      content.push({ type: 'image', attrs: { attachmentId: image[2] ?? '', alt: image[1] ?? '' } });
+      index += 1;
+      continue;
+    }
+
+    const youtube = /^\[youtube\]\((https?:\/\/[^)]+)\)$/.exec(line);
+    if (youtube) {
+      flushParagraph(paragraph);
+      content.push({ type: 'youtube', attrs: { videoId: '', url: youtube[1] ?? '' } });
+      index += 1;
+      continue;
+    }
+
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
       flushParagraph(paragraph);
@@ -239,6 +255,12 @@ export function richToMarkdown(doc: RichNode): string {
       case 'horizontalRule':
         blocks.push('---');
         break;
+      case 'image':
+        blocks.push(`![${String(node.attrs?.alt ?? '')}](attachment:${String(node.attrs?.attachmentId ?? '')})`);
+        break;
+      case 'youtube':
+        blocks.push(`[youtube](${String(node.attrs?.url ?? '')})`);
+        break;
       case 'bulletList': {
         const lines = (node.content ?? []).map((item) => {
           const text = (item.content ?? []).map((child) => inlineToMarkdown(child.content)).join(' ');
@@ -280,7 +302,8 @@ export function richSwitchWarnings(markdown: string): RichSwitchWarning[] {
   const tableRows = lines.filter((line) => (line.match(/\|/g) ?? []).length >= 2).length;
   const tableDivider = lines.some((line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line));
   if (tableRows >= 2 && tableDivider) warnings.push('table');
-  if (/!\[[^\]]*\]\([^)]*\)/.test(markdown)) warnings.push('image');
+  // An image the rich editor itself renders is not a loss; a remote image is.
+  if (/!\[[^\]]*\]\((?!attachment:)[^)]*\)/.test(markdown)) warnings.push('image');
   if (lines.some((line) => /^\s*[-*+]\s+\[[ xX]\]\s/.test(line))) warnings.push('task');
   if (lines.some((line) => /^\s{2,}([-*+]|\d+\.)\s/.test(line))) warnings.push('nestedList');
   return warnings;
@@ -298,6 +321,8 @@ const RICH_NODE_TYPES = new Set([
   'blockquote',
   'codeBlock',
   'horizontalRule',
+  'image',
+  'youtube',
 ]);
 
 /**

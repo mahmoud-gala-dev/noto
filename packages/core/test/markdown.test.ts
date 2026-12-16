@@ -66,6 +66,9 @@ describe('switch warnings', () => {
   it('names each construct the rich schema cannot hold', () => {
     expect(richSwitchWarnings('#### Deep')).toEqual(['heading']);
     expect(richSwitchWarnings('![shot](./a.png)')).toEqual(['image']);
+    // The editor's own attachment images and video links survive the switch.
+    expect(richSwitchWarnings('![shot](attachment:01J8ZQ4T7K9V2M3N4P5Q6R7S8T)')).toEqual([]);
+    expect(richSwitchWarnings('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)')).toEqual([]);
     expect(richSwitchWarnings('- [ ] todo')).toEqual(['task']);
     expect(richSwitchWarnings('- one\n  - nested')).toEqual(['nestedList']);
     expect(richSwitchWarnings('| a | b |\n| --- | --- |\n| 1 | 2 |')).toEqual(['table']);
@@ -84,6 +87,18 @@ describe('fitting a document to the rich schema', () => {
     expect(richToMarkdown(fitted)).toBe('### Deep');
   });
 
+  it('keeps the media nodes the editor renders', () => {
+    const doc = {
+      type: 'doc' as const,
+      content: [
+        { type: 'image' as const, attrs: { attachmentId: '01J8ZQ4T7K9V2M3N4P5Q6R7S8T', alt: 'shot' } },
+        { type: 'youtube' as const, attrs: { videoId: 'dQw4w9WgXcQ', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } },
+      ],
+    };
+    const fitted = fitRichDocument(doc);
+    expect(fitted.content.map((node) => node.type)).toEqual(['image', 'youtube']);
+  });
+
   it('keeps an unknown block as a paragraph instead of dropping its text', () => {
     const doc = { type: 'doc' as const, content: [{ type: 'table', content: [{ type: 'text' as const, text: 'cell' }] }] };
     const fitted = fitRichDocument(doc);
@@ -94,5 +109,29 @@ describe('fitting a document to the rich schema', () => {
   it('leaves a supported document untouched', () => {
     const doc = markdownToRich('# Title\n\n- one\n- two');
     expect(fitRichDocument(doc)).toEqual(doc);
+  });
+});
+
+describe('images and video in the bridge', () => {
+  it('keeps an image as a reference to its attachment, never as a blob url', () => {
+    const doc = {
+      type: 'doc' as const,
+      content: [{ type: 'image', attrs: { attachmentId: '01J8ZQ4T7K9V2M3N4P5Q6R7S8T', alt: 'shot', src: 'blob:http://localhost/abc' } }],
+    };
+    expect(richToMarkdown(doc)).toBe('![shot](attachment:01J8ZQ4T7K9V2M3N4P5Q6R7S8T)');
+    const back = markdownToRich('![shot](attachment:01J8ZQ4T7K9V2M3N4P5Q6R7S8T)');
+    expect(back.content[0]?.type).toBe('image');
+    expect(back.content[0]?.attrs?.attachmentId).toBe('01J8ZQ4T7K9V2M3N4P5Q6R7S8T');
+    expect(back.content[0]?.attrs?.alt).toBe('shot');
+  });
+
+  it('keeps a video as its watch address, and parses it back to a video node', () => {
+    const doc = {
+      type: 'doc' as const,
+      content: [{ type: 'youtube', attrs: { videoId: 'dQw4w9WgXcQ', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } }],
+    };
+    expect(richToMarkdown(doc)).toBe('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)');
+    const back = markdownToRich('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)');
+    expect(back.content[0]?.type).toBe('youtube');
   });
 });

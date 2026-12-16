@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import { fitRichDocument, richToMarkdown, type RichDocument } from '@noto/core';
+import { isSafeLinkHref, parseYouTubeUrl, richToMarkdown, youtubeEmbedFor, type RichDocument } from '@noto/core';
+
+export interface AttachedFile {
+  id: string;
+  filename: string;
+}
+
+export interface RichEditorHandle {
+  insertImage: (attachmentId: string, alt: string) => void;
+}
 
 export interface RichEditorProps {
   content: RichDocument;
@@ -10,6 +20,12 @@ export interface RichEditorProps {
   onChange: (json: RichDocument, markdown: string) => void;
   /** Bumped by the app when the document is replaced (a tab switch, a restore). */
   documentKey: string;
+  /** Stores the bytes and returns the attachment, or null when it is refused. */
+  onAttachFile?: (file: File) => Promise<AttachedFile | null>;
+  /** Turns an attachment id into a URL the editor may render, or null. */
+  resolveAttachment?: (attachmentId: string) => string | null;
+  onNotice?: (message: string) => void;
+  ref?: Ref<RichEditorHandle>;
 }
 
 interface ToolButton {
@@ -24,12 +40,103 @@ interface ToolButton {
  * Tiptap host for rich documents. The markdown projection is produced here on
  * every change, so the code view of the same document is always the current
  * text and not a stale rendering.
+ *
+ * Media is by reference: an image node holds an attachment id, never a blob URL,
+ * so the stored document survives a reload. A video node holds an id that was
+ * parsed from a YouTube address, and renders a sandboxed iframe from the
+ * no-cookie host.
  */
-export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: RichEditorProps) {
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+export function RichEditor(props: RichEditorProps) {
+  const onChangeRef = useRef(props.onChange);
+  onChangeRef.current = props.onChange;
+  const resolveRef = useRef(props.resolveAttachment);
+  resolveRef.current = props.resolveAttachment;
+  const attachRef = useRef(props.onAttachFile);
+  attachRef.current = props.onAttachFile;
+  const noticeRef = useRef(props.onNotice);
+  noticeRef.current = props.onNotice;
+
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState('https://');
+  const [youtubeOpen, setYoutubeOpen] = useState(false);
+  const [youtubeValue, setYoutubeValue] = useState('https://');
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const ImageNode = useRef(
+    Node.create({
+      name: 'image',
+      group: 'block',
+      atom: true,
+      draggable: true,
+      addAttributes: () => ({ attachmentId: { default: '' }, alt: { default: '' } }),
+      parseHTML: () => [{ tag: 'img[data-attachment-id]' }],
+      renderHTML: ({ HTMLAttributes }) => ['img', { ...HTMLAttributes, 'data-attachment-id': HTMLAttributes.attachmentId }],
+      addNodeView: () => ({ node }) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'noto-image-wrap';
+        const url = resolveRef.current?.(String(node.attrs.attachmentId ?? ''));
+        if (!url) {
+          wrapper.dataset.missing = '1';
+          wrapper.textContent = 'missing image';
+          return { dom: wrapper };
+        }
+        const img = document.createElement('img');
+        img.className = 'noto-doc-image';
+        img.alt = String(node.attrs.alt ?? '');
+        img.loading = 'lazy';
+        img.src = url;
+        wrapper.append(img);
+        return { dom: wrapper };
+      },
+    }),
+  ).current;
+
+  const YoutubeNode = useRef(
+    Node.create({
+      name: 'youtube',
+      group: 'block',
+      atom: true,
+      draggable: true,
+      addAttributes: () => ({ videoId: { default: '' }, url: { default: '' } }),
+      parseHTML: () => [{ tag: 'div[data-youtube-id]' }],
+      renderHTML: ({ HTMLAttributes }) => ['div', { 'data-youtube-id': HTMLAttributes.videoId }],
+      addNodeView: () => ({ node }) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'noto-embed';
+        const id = String(node.attrs.videoId ?? '');
+        if (!/^[A-Za-z0-9_-]{11}$/.test(id)) {
+          wrapper.dataset.missing = '1';
+          wrapper.textContent = 'invalid video';
+          return { dom: wrapper };
+        }
+        const frame = document.createElement('iframe');
+        frame.src = youtubeEmbedFor(id);
+        frame.title = 'YouTube video';
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+        frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        frame.setAttribute('allow', 'encrypted-media; picture-in-picture');
+        frame.setAttribute('allowfullscreen', 'true');
+        frame.loading = 'lazy';
+        wrapper.append(frame);
+        return { dom: wrapper };
+      },
+    }),
+  ).current;
+
+  const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
+
+  const insertFiles = async (files: File[]) => {
+    for (const file of files) {
+      const attached = await attachRef.current?.(file);
+      if (attached) {
+        editorRef.current
+          ?.chain()
+          .focus()
+          .insertContent({ type: 'image', attrs: { attachmentId: attached.id, alt: attached.filename } })
+          .run();
+      }
+    }
+  };
 
   const editor = useEditor(
     {
@@ -41,13 +148,33 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
           heading: { levels: [1, 2, 3] },
           link: { openOnClick: false, autolink: true },
         }),
+        ImageNode,
+        YoutubeNode,
       ],
-      content: fitRichDocument(content),
+      content: props.content,
       editorProps: {
         attributes: {
-          dir,
-          'aria-label': ariaLabel ?? 'Document text',
+          dir: props.dir,
+          'aria-label': props.ariaLabel ?? 'Document text',
           class: 'noto-rich-content',
+        },
+        handleClick: (_view, _pos, event) => {
+          const anchor = (event.target as HTMLElement | null)?.closest('a');
+          const href = anchor?.getAttribute('href');
+          if (!href) return false;
+          event.preventDefault();
+          if (!isSafeLinkHref(href)) {
+            noticeRef.current?.(`refused link: ${href.slice(0, 40)}`);
+            return true;
+          }
+          window.open(href, '_blank', 'noopener,noreferrer');
+          return true;
+        },
+        handlePaste: (_view, event) => {
+          const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
+          if (files.length === 0 || !attachRef.current) return false;
+          void insertFiles(files);
+          return true;
         },
       },
       onUpdate: ({ editor: instance }: { editor: { getJSON: () => unknown } }) => {
@@ -55,17 +182,29 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
         onChangeRef.current(json, richToMarkdown(json));
       },
     },
-    [documentKey, dir],
+    [props.documentKey, props.dir],
+  );
+
+  editorRef.current = editor;
+
+  useImperativeHandle(
+    props.ref,
+    () => ({
+      insertImage: (attachmentId: string, alt: string) => {
+        editorRef.current?.chain().focus().insertContent({ type: 'image', attrs: { attachmentId, alt } }).run();
+      },
+    }),
+    [],
   );
 
   useEffect(() => {
     if (!editor) return;
     const current = JSON.stringify(editor.getJSON());
-    const next = JSON.stringify(content);
-    if (current !== next) editor.commands.setContent(fitRichDocument(content), { emitUpdate: false });
+    const next = JSON.stringify(props.content);
+    if (current !== next) editor.commands.setContent(props.content, { emitUpdate: false });
     // Only when the document itself changes, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentKey, editor]);
+  }, [props.documentKey, editor]);
 
   if (!editor) return <div className="noto-rich-editor" />;
 
@@ -93,6 +232,16 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
     { id: 'code', label: '</>', title: 'Code block', isActive: (s) => s.code, run: () => editor.chain().focus().toggleCodeBlock().run() },
   ];
 
+  const insertVideo = () => {
+    const embed = parseYouTubeUrl(youtubeValue);
+    if (!embed) {
+      noticeRef.current?.(`refused video: ${youtubeValue.slice(0, 60)}`);
+      return;
+    }
+    editor.chain().focus().insertContent({ type: 'youtube', attrs: { videoId: embed.id, url: embed.watchUrl } }).run();
+    setYoutubeOpen(false);
+  };
+
   return (
     <div className="noto-rich-editor">
       <div className="noto-rich-toolbar" role="toolbar" aria-label="Formatting">
@@ -115,11 +264,39 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
           onClick={() => {
             const previous = editor.getAttributes('link').href as string | undefined;
             setLinkValue(previous ?? 'https://');
+            setYoutubeOpen(false);
             setLinkOpen((open) => !open);
           }}
         >
           🔗
         </button>
+        <button type="button" className="noto-rich-button" title="Image" onClick={() => fileRef.current?.click()}>
+          🖼
+        </button>
+        <button
+          type="button"
+          className={`noto-rich-button ${youtubeOpen ? 'is-active' : ''}`}
+          title="YouTube video"
+          onClick={() => {
+            setYoutubeValue('https://');
+            setLinkOpen(false);
+            setYoutubeOpen((open) => !open);
+          }}
+        >
+          ▶
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className="noto-rich-file"
+          aria-label="Image file"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            void insertFiles(files);
+          }}
+        />
         {linkOpen && (
           <span className="noto-rich-link-row">
             <input
@@ -127,13 +304,20 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
               value={linkValue}
               onChange={(event) => setLinkValue(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  const href = linkValue.trim();
-                  if (href && href !== 'https://') editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+                if (event.key === 'Escape') {
                   setLinkOpen(false);
-                } else if (event.key === 'Escape') {
-                  setLinkOpen(false);
+                  return;
                 }
+                if (event.key !== 'Enter') return;
+                const href = linkValue.trim();
+                if (href && href !== 'https://') {
+                  if (!isSafeLinkHref(href)) {
+                    noticeRef.current?.(`refused link: ${href.slice(0, 40)}`);
+                    return;
+                  }
+                  editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+                }
+                setLinkOpen(false);
               }}
               aria-label="Link address"
             />
@@ -142,7 +326,13 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
               className="noto-rich-button"
               onClick={() => {
                 const href = linkValue.trim();
-                if (href && href !== 'https://') editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+                if (href && href !== 'https://') {
+                  if (!isSafeLinkHref(href)) {
+                    noticeRef.current?.(`refused link: ${href.slice(0, 40)}`);
+                    return;
+                  }
+                  editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+                }
                 setLinkOpen(false);
               }}
             >
@@ -157,6 +347,24 @@ export function RichEditor({ content, dir, ariaLabel, onChange, documentKey }: R
               }}
             >
               ✕
+            </button>
+          </span>
+        )}
+        {youtubeOpen && (
+          <span className="noto-rich-link-row">
+            <input
+              className="noto-rich-link-input"
+              value={youtubeValue}
+              placeholder="https://youtu.be/..."
+              onChange={(event) => setYoutubeValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setYoutubeOpen(false);
+                if (event.key === 'Enter') insertVideo();
+              }}
+              aria-label="YouTube address"
+            />
+            <button type="button" className="noto-rich-button" onClick={insertVideo}>
+              OK
             </button>
           </span>
         )}

@@ -166,4 +166,14 @@ CREATE TABLE IF NOT EXISTS edit_journal (
 );
 `;
 
-export const MIGRATIONS: readonly Migration[] = [{ version: 1, name: '0001_initial', sql: V1 }];
+const V2 = `
+CREATE TABLE IF NOT EXISTS attachment_bytes (
+  attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+  bytes         BLOB NOT NULL
+);
+`;
+
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, name: '0001_initial', sql: V1 },
+  { version: 2, name: '0002_attachment_bytes', sql: V2 },
+];
