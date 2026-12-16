@@ -7,3 +7,4 @@ export * from './commands.js';
 export * from './tabs.js';
 export * from './groups.js';
 export * from './registry.js';
+export * from './markdown.js';
