@@ -49,7 +49,7 @@ import type {
   Workspace,
 } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, type MergeConflict, type SupabaseSession } from '@noto/sync';
+import { mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, toRemoteChanges, type MergeConflict, type SupabaseSession } from '@noto/sync';
 import {
   conflictForPanel,
   connectErrorMessage,
@@ -1234,21 +1234,61 @@ export function App({ store, platform, windowControls }: AppProps) {
   }, [authClient, syncSession]);
 
   /**
+   * Bring down what other devices wrote for the open document, and turn anything
+   * that clashes into the three-choice conflict the panel shows.
+   */
+  const refreshFromServer = useCallback(
+    async (transport: SupabaseTransport) => {
+      const document = docRef.current;
+      if (!document) return;
+      const pulled = await transport.pull(null);
+      const changes = toRemoteChanges(pulled.operations).filter((change) => change.documentId === document.id);
+      if (changes.length === 0) {
+        setPushNotice(t('sync.pullNothing'));
+        return;
+      }
+      const dirty = tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.dirty ?? false;
+      const result = mergeRemote(
+        [{ documentId: document.id, title: document.title, body: textRef.current, revision: revRef.current ?? 1, dirty }],
+        changes,
+      );
+      if (result.conflicts.length > 0) {
+        setSyncConflicts(result.conflicts);
+        setPushNotice(t('sync.foundConflict'));
+        return;
+      }
+      if (result.applied.length > 0) {
+        applyResolvedBody(result.applied[0].body);
+        setPushNotice(t('sync.pulled'));
+      } else {
+        setPushNotice(t('sync.pullNothing'));
+      }
+    },
+    [applyResolvedBody, t],
+  );
+
+  const openTransport = useCallback(async () => {
+    if (!syncSettings || !syncSession) return null;
+    const transport = new SupabaseTransport(
+      { url: syncSettings.url, anonKey: syncSettings.anonKey },
+      syncSession,
+    );
+    const device = await store.ensureSyncDevice({ name: 'Web', platform: 'web' });
+    await transport.ensureDevice(device.id, device.name, device.platform);
+    return transport;
+  }, [store, syncSession, syncSettings]);
+
+  /**
    * Push what the outbox holds, with the real transport. Everything here is the
    * production path: the engine drains the queue, the transport does the
    * compare-and-set, and the store records the outcome.
    */
   const pushNow = useCallback(async () => {
-    if (!syncSettings || !syncSession) return;
     setAuthBusy(true);
     setPushNotice(null);
     try {
-      const transport = new SupabaseTransport(
-        { url: syncSettings.url, anonKey: syncSettings.anonKey },
-        syncSession,
-      );
-      const device = await store.ensureSyncDevice({ name: 'Web', platform: 'web' });
-      await transport.ensureDevice(device.id, device.name, device.platform);
+      const transport = await openTransport();
+      if (!transport) return;
       const engine = new SyncEngine(transport, store);
       const outcome = await engine.drain();
       setSyncPending(await store.countPendingSyncOperations());
@@ -1257,12 +1297,27 @@ export function App({ store, platform, windowControls }: AppProps) {
           ? t('sync.pushConflicts', { accepted: String(outcome.accepted), count: String(outcome.conflicts.length) })
           : t('sync.pushed', { accepted: String(outcome.accepted), pending: String(outcome.pendingAfter) }),
       );
+      if (outcome.conflicts.length > 0) await refreshFromServer(transport);
     } catch (error) {
       setPushNotice(t('sync.authFailed', { message: error instanceof Error ? error.message : String(error) }));
     } finally {
       setAuthBusy(false);
     }
-  }, [store, syncSession, syncSettings, t]);
+  }, [openTransport, refreshFromServer, store, t]);
+
+  const pullNow = useCallback(async () => {
+    setAuthBusy(true);
+    setPushNotice(null);
+    try {
+      const transport = await openTransport();
+      if (!transport) return;
+      await refreshFromServer(transport);
+    } catch (error) {
+      setPushNotice(t('sync.authFailed', { message: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [openTransport, refreshFromServer, t]);
 
   /**
    * Stand-in for a second device while no backend is configured: it pushes the
@@ -1782,6 +1837,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSignUp={(email, password) => void signUp(email, password)}
             onSignOut={() => void signOut()}
             onPushNow={() => void pushNow()}
+            onPullNow={() => void pullNow()}
             pushNotice={pushNotice}
             onConnect={connectSync}
             onDisconnect={disconnectSync}

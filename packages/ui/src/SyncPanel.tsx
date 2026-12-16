@@ -35,6 +35,7 @@ export interface SyncPanelProps {
   onSignUp: (email: string, password: string) => void;
   onSignOut: () => void;
   onPushNow: () => void;
+  onPullNow: () => void;
   pushNotice: string | null;
   onConnect: (url: string, key: string) => void;
   onDisconnect: () => void;
@@ -143,6 +144,9 @@ export function SyncPanel(props: SyncPanelProps) {
               <div className="noto-sync-choices">
                 <button type="button" className="noto-sync-primary" data-sync-push="true" disabled={props.authBusy} onClick={props.onPushNow}>
                   {t('sync.pushNow')}
+                </button>
+                <button type="button" className="noto-sync-secondary" data-sync-pull="true" disabled={props.authBusy} onClick={props.onPullNow}>
+                  {t('sync.pullNow')}
                 </button>
                 <button type="button" className="noto-sync-secondary" disabled={props.authBusy} onClick={props.onSignOut}>
                   {t('sync.signOut')}
