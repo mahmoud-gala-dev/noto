@@ -1194,3 +1194,79 @@ body {
   box-shadow: var(--noto-shadow);
   max-width: min(520px, 90vw);
 }
+
+/* ------------------------------------------------------ workspaces list --- */
+.noto-library-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.noto-library-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 4px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  border: 1px solid transparent;
+}
+
+.noto-library-row.is-active {
+  border-color: var(--noto-accent);
+  background: color-mix(in srgb, var(--noto-accent) 10%, transparent);
+}
+
+.noto-library-name {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  font: inherit;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noto-library-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  padding-block: 3px;
+  padding-inline: 6px;
+  color: var(--noto-text);
+  background: var(--noto-surface-2);
+  border: 1px solid var(--noto-border);
+  border-radius: 5px;
+}
+
+.noto-library-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.noto-library-group + .noto-library-group {
+  margin-block-start: 10px;
+}
+
+.noto-library-group-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--noto-text-dim);
+  margin-block: 6px 4px;
+}
+
+.noto-library-move {
+  flex: 0 0 96px;
+  font-size: 11px;
+}

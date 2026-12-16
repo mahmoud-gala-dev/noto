@@ -18,13 +18,15 @@ import {
   RevConflictError,
   type BodyInput,
   type NewAttachmentInput,
+  type NewFolderInput,
+  type NewWorkspaceInput,
   type NewDocumentInput,
   type GroupPatch,
   type NewGroupInput,
   type StorePort,
   type TabInput,
 } from './port.js';
-import type { Attachment } from '@noto/shared-types';
+import type { Attachment, Folder } from '@noto/shared-types';
 
 type Row = Record<string, unknown>;
 
@@ -210,6 +212,149 @@ export class SqliteStore implements StorePort {
       )
       .run(workspace.id, workspace.name, workspace.icon, workspace.position, now, now);
     return workspace;
+  }
+
+  async createWorkspace(input: NewWorkspaceInput): Promise<Workspace> {
+    const last = this.conn.prepare('SELECT position FROM workspaces ORDER BY position DESC LIMIT 1').get() as
+      | Row
+      | undefined;
+    const now = nowMs();
+    const workspace: Workspace = {
+      id: newId(),
+      name: input.name,
+      icon: null,
+      position: last ? positionAfter(String(last.position)) : positionFirst(),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    this.conn
+      .prepare(
+        `INSERT INTO workspaces (id, name, icon, position, preferences_json, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, '{}', ?, ?)`,
+      )
+      .run(workspace.id, workspace.name, workspace.position, now, now);
+    return workspace;
+  }
+
+  async renameWorkspace(id: string, name: string): Promise<Workspace> {
+    const now = nowMs();
+    this.conn.prepare('UPDATE workspaces SET name = ?, updated_at = ? WHERE id = ?').run(name, now, id);
+    const row = this.conn.prepare('SELECT * FROM workspaces WHERE id = ?').get(id) as Row | undefined;
+    if (!row) throw new Error(`workspace not found: ${id}`);
+    return asWorkspace(row);
+  }
+
+  async deleteWorkspace(id: string): Promise<void> {
+    // Soft delete: the documents stay, the workspace stops being offered.
+    this.conn
+      .prepare('UPDATE workspaces SET deleted_at = ?, updated_at = ? WHERE id = ?')
+      .run(nowMs(), nowMs(), id);
+  }
+
+  async listFolders(workspaceId: string): Promise<Folder[]> {
+    const rows = this.conn
+      .prepare('SELECT * FROM folders WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position')
+      .all(workspaceId) as Row[];
+    return rows.map((row) => ({
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      parentId: (row.parent_id as string | null) ?? null,
+      name: String(row.name),
+      position: String(row.position),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      deletedAt: row.deleted_at === null || row.deleted_at === undefined ? null : Number(row.deleted_at),
+    }));
+  }
+
+  async createFolder(input: NewFolderInput): Promise<Folder> {
+    const parentId = input.parentId ?? null;
+    const last = this.conn
+      .prepare(
+        `SELECT position FROM folders WHERE workspace_id = ? AND deleted_at IS NULL
+           AND ((parent_id IS NULL AND ? IS NULL) OR parent_id = ?)
+         ORDER BY position DESC LIMIT 1`,
+      )
+      .get(input.workspaceId, parentId, parentId) as Row | undefined;
+    const now = nowMs();
+    const folder: Folder = {
+      id: newId(),
+      workspaceId: input.workspaceId,
+      parentId,
+      name: input.name,
+      position: last ? positionAfter(String(last.position)) : positionFirst(),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    this.conn
+      .prepare(
+        `INSERT INTO folders (id, workspace_id, parent_id, name, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(folder.id, folder.workspaceId, folder.parentId, folder.name, folder.position, now, now);
+    return folder;
+  }
+
+  async renameFolder(id: string, name: string): Promise<Folder> {
+    const now = nowMs();
+    this.conn.prepare('UPDATE folders SET name = ?, updated_at = ? WHERE id = ?').run(name, now, id);
+    const row = this.conn.prepare('SELECT * FROM folders WHERE id = ?').get(id) as Row | undefined;
+    if (!row) throw new Error(`folder not found: ${id}`);
+    return {
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      parentId: (row.parent_id as string | null) ?? null,
+      name: String(row.name),
+      position: String(row.position),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      deletedAt: row.deleted_at === null || row.deleted_at === undefined ? null : Number(row.deleted_at),
+    };
+  }
+
+  async moveFolder(id: string, parentId: string | null): Promise<Folder> {
+    // A folder may not move inside itself or one of its own descendants.
+    let cursor = parentId;
+    const folders = await this.listFolders(
+      String((this.conn.prepare('SELECT workspace_id FROM folders WHERE id = ?').get(id) as Row | undefined)?.workspace_id ?? ''),
+    );
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    while (cursor) {
+      if (cursor === id) throw new Error('a folder cannot move inside itself');
+      cursor = byId.get(cursor)?.parentId ?? null;
+    }
+    this.conn
+      .prepare('UPDATE folders SET parent_id = ?, updated_at = ? WHERE id = ?')
+      .run(parentId, nowMs(), id);
+    const row = this.conn.prepare('SELECT * FROM folders WHERE id = ?').get(id) as Row | undefined;
+    if (!row) throw new Error(`folder not found: ${id}`);
+    return {
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      parentId: (row.parent_id as string | null) ?? null,
+      name: String(row.name),
+      position: String(row.position),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      deletedAt: row.deleted_at === null || row.deleted_at === undefined ? null : Number(row.deleted_at),
+    };
+  }
+
+  async deleteFolder(id: string): Promise<void> {
+    const now = nowMs();
+    this.conn.prepare('UPDATE documents SET folder_id = NULL, updated_at = ? WHERE folder_id = ?').run(now, id);
+    this.conn.prepare('UPDATE folders SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
+  }
+
+  async setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary> {
+    this.conn
+      .prepare('UPDATE documents SET folder_id = ?, updated_at = ? WHERE id = ?')
+      .run(folderId, nowMs(), documentId);
+    const row = this.conn.prepare('SELECT * FROM documents WHERE id = ?').get(documentId) as Row | undefined;
+    if (!row) throw new Error(`document not found: ${documentId}`);
+    return asSummary(row);
   }
 
   async createDocument(input: NewDocumentInput): Promise<DocumentRecord> {

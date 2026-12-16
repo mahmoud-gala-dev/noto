@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  Folder,
   DocumentPreferences,
   DocumentRecord,
   DocumentSummary,
@@ -22,6 +23,16 @@ export interface BodyInput {
   format: 'text' | 'rich';
   /** True when the rich snapshot no longer matches the text (edited in code mode). */
   richStale?: boolean;
+}
+
+export interface NewWorkspaceInput {
+  name: string;
+}
+
+export interface NewFolderInput {
+  workspaceId: string;
+  name: string;
+  parentId?: string | null;
 }
 
 export interface NewAttachmentInput {
@@ -71,6 +82,16 @@ export interface StorePort {
 
   listWorkspaces(): Promise<Workspace[]>;
   ensureDefaultWorkspace(): Promise<Workspace>;
+  createWorkspace(input: NewWorkspaceInput): Promise<Workspace>;
+  renameWorkspace(id: string, name: string): Promise<Workspace>;
+  deleteWorkspace(id: string): Promise<void>;
+
+  listFolders(workspaceId: string): Promise<Folder[]>;
+  createFolder(input: NewFolderInput): Promise<Folder>;
+  renameFolder(id: string, name: string): Promise<Folder>;
+  moveFolder(id: string, parentId: string | null): Promise<Folder>;
+  deleteFolder(id: string): Promise<void>;
+  setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary>;
 
   createDocument(input: NewDocumentInput): Promise<DocumentRecord>;
   getDocument(id: string): Promise<DocumentRecord | null>;

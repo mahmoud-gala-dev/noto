@@ -232,6 +232,33 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(await store.getPreference('theme')).toEqual({ mode: 'light' });
     });
 
+    it('keeps workspaces and folders apart, and refuses a folder inside itself', async () => {
+      const personal = await store.ensureDefaultWorkspace();
+      const work = await store.createWorkspace({ name: 'Work' });
+      expect((await store.listWorkspaces()).map((item) => item.name)).toContain('Work');
+      expect((await store.renameWorkspace(work.id, 'Job')).name).toBe('Job');
+
+      const clients = await store.createFolder({ workspaceId: work.id, name: 'Clients' });
+      const acme = await store.createFolder({ workspaceId: work.id, name: 'Acme', parentId: clients.id });
+      expect((await store.listFolders(work.id)).map((folder) => folder.name)).toEqual(['Clients', 'Acme']);
+      expect(await store.listFolders(personal.id)).toEqual([]);
+
+      await expect(store.moveFolder(clients.id, acme.id)).rejects.toThrow();
+
+      const doc = await store.createDocument({ workspaceId: work.id });
+      expect((await store.setDocumentFolder(doc.id, clients.id)).folderId).toBe(clients.id);
+
+      // Deleting a folder keeps its documents and unparents them.
+      await store.deleteFolder(clients.id);
+      expect((await store.listFolders(work.id)).map((folder) => folder.name)).toEqual(['Acme']);
+      expect((await store.getDocument(doc.id))?.folderId ?? null).toBeNull();
+
+      // Deleting a workspace stops offering it and leaves its documents alone.
+      await store.deleteWorkspace(work.id);
+      expect((await store.listWorkspaces()).map((item) => item.name)).toEqual([personal.name]);
+      expect(await store.getDocument(doc.id)).not.toBeNull();
+    });
+
     it('stores attachment bytes and metadata, and deletes both', async () => {
       const workspace = await store.ensureDefaultWorkspace();
       const doc = await store.createDocument({ workspaceId: workspace.id });

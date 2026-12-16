@@ -4,6 +4,7 @@ import type {
   DocumentBody,
   DocumentPreferences,
   Attachment,
+  Folder,
   DocumentRecord,
   DocumentSummary,
   Session,
@@ -16,6 +17,8 @@ import {
   RevConflictError,
   type BodyInput,
   type NewAttachmentInput,
+  type NewFolderInput,
+  type NewWorkspaceInput,
   type NewDocumentInput,
   type GroupPatch,
   type NewGroupInput,
@@ -38,6 +41,7 @@ class NotoDexie extends Dexie {
   groups!: Table<TabGroup, string>;
   preferences!: Table<PreferenceRow, string>;
   documentPreferences!: Table<DocumentPreferences, string>;
+  folders!: Table<Folder, string>;
   attachments!: Table<Attachment, string>;
   attachmentBytes!: Table<{ attachmentId: string; bytes: Uint8Array }, string>;
 
@@ -53,6 +57,10 @@ class NotoDexie extends Dexie {
       groups: 'id, workspaceId, position',
       preferences: 'key',
       documentPreferences: 'documentId',
+    });
+    this.version(3).stores({
+      folders: 'id, workspaceId, parentId, position',
+      documents: 'id, workspaceId, folderId, updatedAt',
     });
     this.version(2).stores({
       attachments: 'id, documentId',
@@ -110,6 +118,104 @@ export class DexieStore implements StorePort {
     };
     await this.conn.workspaces.add(workspace);
     return workspace;
+  }
+
+  async createWorkspace(input: NewWorkspaceInput): Promise<Workspace> {
+    const all = await this.conn.workspaces.toArray();
+    const last = all.map((row) => row.position).sort().pop();
+    const now = nowMs();
+    const workspace: Workspace = {
+      id: newId(),
+      name: input.name,
+      icon: null,
+      position: last ? positionAfter(last) : positionFirst(),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    await this.conn.workspaces.add(workspace);
+    return workspace;
+  }
+
+  async renameWorkspace(id: string, name: string): Promise<Workspace> {
+    const row = await this.conn.workspaces.get(id);
+    if (!row) throw new Error(`workspace not found: ${id}`);
+    const next = { ...row, name, updatedAt: nowMs() };
+    await this.conn.workspaces.put(next);
+    return next;
+  }
+
+  async deleteWorkspace(id: string): Promise<void> {
+    const row = await this.conn.workspaces.get(id);
+    if (!row) return;
+    await this.conn.workspaces.put({ ...row, deletedAt: nowMs(), updatedAt: nowMs() });
+  }
+
+  async listFolders(workspaceId: string): Promise<Folder[]> {
+    const rows = await this.conn.folders.where('workspaceId').equals(workspaceId).toArray();
+    return rows
+      .filter((folder) => folder.deletedAt === null)
+      .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0));
+  }
+
+  async createFolder(input: NewFolderInput): Promise<Folder> {
+    const parentId = input.parentId ?? null;
+    const siblings = (await this.listFolders(input.workspaceId)).filter((folder) => folder.parentId === parentId);
+    const last = siblings.map((folder) => folder.position).sort().pop();
+    const now = nowMs();
+    const folder: Folder = {
+      id: newId(),
+      workspaceId: input.workspaceId,
+      parentId,
+      name: input.name,
+      position: last ? positionAfter(last) : positionFirst(),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    await this.conn.folders.add(folder);
+    return folder;
+  }
+
+  async renameFolder(id: string, name: string): Promise<Folder> {
+    const row = await this.conn.folders.get(id);
+    if (!row) throw new Error(`folder not found: ${id}`);
+    const next = { ...row, name, updatedAt: nowMs() };
+    await this.conn.folders.put(next);
+    return next;
+  }
+
+  async moveFolder(id: string, parentId: string | null): Promise<Folder> {
+    const row = await this.conn.folders.get(id);
+    if (!row) throw new Error(`folder not found: ${id}`);
+    const all = await this.listFolders(row.workspaceId);
+    const byId = new Map(all.map((folder) => [folder.id, folder]));
+    let cursor = parentId;
+    while (cursor) {
+      if (cursor === id) throw new Error('a folder cannot move inside itself');
+      cursor = byId.get(cursor)?.parentId ?? null;
+    }
+    const next = { ...row, parentId, updatedAt: nowMs() };
+    await this.conn.folders.put(next);
+    return next;
+  }
+
+  async deleteFolder(id: string): Promise<void> {
+    const row = await this.conn.folders.get(id);
+    if (!row) return;
+    await this.conn.folders.put({ ...row, deletedAt: nowMs(), updatedAt: nowMs() });
+    const docs = await this.conn.documents.where('folderId').equals(id).toArray();
+    for (const doc of docs) {
+      await this.conn.documents.put({ ...doc, folderId: null, updatedAt: nowMs() });
+    }
+  }
+
+  async setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary> {
+    const row = await this.conn.documents.get(documentId);
+    if (!row) throw new Error(`document not found: ${documentId}`);
+    const next = { ...row, folderId, updatedAt: nowMs() };
+    await this.conn.documents.put(next);
+    return next;
   }
 
   async createDocument(input: NewDocumentInput): Promise<DocumentRecord> {

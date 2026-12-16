@@ -26,6 +26,7 @@ import {
   planCloseOthers,
   planCloseToRight,
   planReorder,
+  positionAfter,
   positionBetween,
   positionFirst,
   shortcutIndexToId,
@@ -34,12 +35,21 @@ import {
 } from '@noto/core';
 import { CodeEditor, RichEditor, type RichEditorHandle } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
-import type { Attachment, DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
+import type {
+  Attachment,
+  DocumentRecord,
+  DocumentSummary,
+  Folder,
+  Tab,
+  TabGroup,
+  Workspace,
+} from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
 import {
   Shell,
   AppearancePanel,
   AttachmentsPanel,
+  LibraryPanel,
   ConfirmDialog,
   ContextMenuHost,
   type ContextMenuState,
@@ -115,6 +125,11 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [workspaceDocs, setWorkspaceDocs] = useState<DocumentSummary[]>([]);
   const richEditorRef = useRef<RichEditorHandle | null>(null);
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -343,6 +358,195 @@ export function App({ store, platform, windowControls }: AppProps) {
       setSaveState('saved');
     },
     [applyRecord, persist, rememberActiveTab, setTabsAndRef, store, t],
+  );
+
+  // -------------------------------------------------- workspaces, folders ---
+  const refreshLibrary = useCallback(
+    async (workspaceId: string) => {
+      const [folderList, docs] = await Promise.all([
+        store.listFolders(workspaceId).catch(() => [] as Folder[]),
+        store.listDocuments(workspaceId).catch(() => [] as DocumentSummary[]),
+      ]);
+      setFolders(folderList);
+      setWorkspaceDocs(docs);
+    },
+    [store],
+  );
+
+  /** Switches the visible library and the tabs that belong to it. */
+  const openWorkspace = useCallback(
+    async (workspaceId: string) => {
+      const sessionId = sessionRef.current;
+      if (!sessionId) return;
+      await persist().catch(() => undefined);
+      workspaceRef.current = workspaceId;
+      setActiveWorkspaceId(workspaceId);
+      void store.setPreference('activeWorkspace', workspaceId);
+      await refreshLibrary(workspaceId);
+
+      let storedGroups = await store.listGroups(workspaceId);
+      if (storedGroups.length === 0) {
+        await store.createGroup({
+          workspaceId,
+          name: 'Default',
+          colorHex: GROUP_PALETTE.blue.light,
+          colorToken: 'blue',
+          isDefault: true,
+        });
+        storedGroups = await store.listGroups(workspaceId);
+      }
+      setGroupsAndRef(storedGroups.map(toGroupView));
+
+      const docs = await store.listDocuments(workspaceId);
+      const docIds = new Set(docs.map((doc) => doc.id));
+      const storedTabs = (await store.listTabs(sessionId)).filter((tab) => docIds.has(tab.documentId));
+      const open: OpenTab[] = [];
+      for (const tab of storedTabs) {
+        const record = await store.getDocument(tab.documentId);
+        if (!record) continue;
+        let cursor: OpenTab['cursor'] = null;
+        if (tab.cursorJson) {
+          try {
+            const parsed = JSON.parse(tab.cursorJson) as { anchor?: number; head?: number };
+            cursor = { anchor: parsed.anchor ?? 0, head: parsed.head ?? 0, scrollTop: tab.scrollTop };
+          } catch {
+            cursor = null;
+          }
+        }
+        open.push({
+          id: tab.id,
+          documentId: record.id,
+          title: record.title,
+          dirty: tab.dirty,
+          pinned: tab.pinned,
+          position: tab.position,
+          editorType: tab.editorType,
+          cursor,
+          groupId: tab.groupId,
+        });
+      }
+
+      if (open.length === 0) {
+        setTabsAndRef([]);
+        setActiveTabId(null);
+        await addDocument({ seed: docs.length === 0 });
+        return;
+      }
+      setTabsAndRef(open);
+      const first = sortTabs(open)[0];
+      if (first) {
+        const record = await store.getDocument(first.documentId);
+        if (record) {
+          applyRecord(record);
+          cursorRef.current = first.cursor;
+          setActiveTabId(first.id);
+        }
+      }
+    },
+    [addDocument, applyRecord, persist, refreshLibrary, setGroupsAndRef, setTabsAndRef, store],
+  );
+
+  const createWorkspace = useCallback(
+    async (name: string) => {
+      const workspace = await store.createWorkspace({ name });
+      setWorkspaces(await store.listWorkspaces());
+      await openWorkspace(workspace.id);
+    },
+    [openWorkspace, store],
+  );
+
+  const renameWorkspaceById = useCallback(
+    async (id: string, name: string) => {
+      await store.renameWorkspace(id, name);
+      setWorkspaces(await store.listWorkspaces());
+    },
+    [store],
+  );
+
+  const deleteWorkspaceById = useCallback(
+    async (id: string) => {
+      await store.deleteWorkspace(id);
+      const remaining = await store.listWorkspaces();
+      setWorkspaces(remaining);
+      if (activeWorkspaceId === id && remaining[0]) await openWorkspace(remaining[0].id);
+    },
+    [activeWorkspaceId, openWorkspace, store],
+  );
+
+  const createFolder = useCallback(
+    async (name: string, parentId: string | null) => {
+      const workspaceId = workspaceRef.current;
+      if (!workspaceId) return;
+      await store.createFolder({ workspaceId, name, parentId });
+      await refreshLibrary(workspaceId);
+    },
+    [refreshLibrary, store],
+  );
+
+  const renameFolderById = useCallback(
+    async (id: string, name: string) => {
+      const workspaceId = workspaceRef.current;
+      await store.renameFolder(id, name);
+      if (workspaceId) await refreshLibrary(workspaceId);
+    },
+    [refreshLibrary, store],
+  );
+
+  const deleteFolderById = useCallback(
+    async (id: string) => {
+      const workspaceId = workspaceRef.current;
+      await store.deleteFolder(id);
+      if (workspaceId) await refreshLibrary(workspaceId);
+    },
+    [refreshLibrary, store],
+  );
+
+  const moveDocumentToFolder = useCallback(
+    async (documentId: string, folderId: string | null) => {
+      const workspaceId = workspaceRef.current;
+      await store.setDocumentFolder(documentId, folderId);
+      if (workspaceId) await refreshLibrary(workspaceId);
+    },
+    [refreshLibrary, store],
+  );
+
+  const openDocumentById = useCallback(
+    async (documentId: string) => {
+      const existing = tabsRef.current.find((tab) => tab.documentId === documentId);
+      if (existing) {
+        await openTab(existing.id);
+        setLibraryOpen(false);
+        return;
+      }
+      const record = await store.getDocument(documentId);
+      if (!record) return;
+      const sessionId = sessionRef.current;
+      if (!sessionId) return;
+      const lastPosition = tabsRef.current.map((tab) => tab.position).sort().pop();
+      const tab = await store.upsertTab({
+        sessionId,
+        documentId,
+        position: lastPosition ? positionAfter(lastPosition) : undefined,
+        editorType: record.body?.format === 'rich' ? 'rich' : 'plain',
+      });
+      setTabsAndRef([
+        ...tabsRef.current,
+        {
+          id: tab.id,
+          documentId: record.id,
+          title: record.title,
+          dirty: false,
+          pinned: tab.pinned,
+          position: tab.position,
+          editorType: tab.editorType,
+          cursor: null,
+          groupId: tab.groupId,
+        },
+      ]);
+      await openTab(tab.id);
+      setLibraryOpen(false);
+    },
+    [openTab, setTabsAndRef, store],
   );
 
   const closeTabById = useCallback(
@@ -581,8 +785,11 @@ export function App({ store, platform, windowControls }: AppProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const workspace = await store.ensureDefaultWorkspace();
-        workspaceRef.current = workspace.id;
+        const fallback = await store.ensureDefaultWorkspace();
+        const storedWorkspaces = await store.listWorkspaces();
+        setWorkspaces(storedWorkspaces.length > 0 ? storedWorkspaces : [fallback]);
+        const remembered = await store.getPreference<string>('activeWorkspace');
+        const chosen = storedWorkspaces.find((item) => item.id === remembered) ?? fallback;
         const session = await store.getActiveSession();
         sessionRef.current = session.id;
         const preferences = await store.getPreference<UiPreferences>('ui');
@@ -590,61 +797,10 @@ export function App({ store, platform, windowControls }: AppProps) {
         if (preferences?.locale === 'ar' || preferences?.locale === 'en') setLocale(preferences.locale);
         if (typeof preferences?.wordWrap === 'boolean') setWordWrap(preferences.wordWrap);
         prefLoadedRef.current = true;
-        let storedGroups = await store.listGroups(workspace.id);
-        if (storedGroups.length === 0) {
-          await store.createGroup({
-            workspaceId: workspace.id,
-            name: 'Default',
-            colorHex: GROUP_PALETTE.blue.light,
-            colorToken: 'blue',
-            isDefault: true,
-          });
-          storedGroups = await store.listGroups(workspace.id);
-        }
-        setGroupsAndRef(storedGroups.map(toGroupView));
-        const storedTabs = await store.listTabs(session.id);
-        const open: OpenTab[] = [];
-        for (const tab of storedTabs) {
-          const record = await store.getDocument(tab.documentId);
-          if (!record) continue;
-          let cursor: OpenTab['cursor'] = null;
-          if (tab.cursorJson) {
-            try {
-              const parsed = JSON.parse(tab.cursorJson) as { anchor?: number; head?: number };
-              cursor = { anchor: parsed.anchor ?? 0, head: parsed.head ?? 0, scrollTop: tab.scrollTop };
-            } catch {
-              cursor = null;
-            }
-          }
-          open.push({
-            id: tab.id,
-            documentId: record.id,
-            title: record.title,
-            dirty: tab.dirty,
-            pinned: tab.pinned,
-            position: tab.position,
-            editorType: tab.editorType,
-            cursor,
-            groupId: tab.groupId,
-          });
-        }
+        await openWorkspace(chosen.id);
         if (cancelled) return;
-        if (open.length === 0) {
-          setReady(true);
-          await addDocument({ seed: true });
-        } else {
-          setTabsAndRef(open);
-          setReady(true);
-          const first = sortTabs(open)[0];
-          if (first) {
-            const record = await store.getDocument(first.documentId);
-            if (record) {
-              applyRecord(record);
-              cursorRef.current = first.cursor;
-              setActiveTabId(first.id);
-            }
-          }
-        }
+        setReady(true);
+        return;
       } catch (error) {
         if (!cancelled) setBootError(String(error));
       }
@@ -652,7 +808,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [addDocument, applyRecord, setTabsAndRef, store]);
+  }, [openWorkspace, store]);
 
   // Theme: app-level only, never a document background.
   useEffect(() => {
@@ -910,6 +1066,15 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('action.changeEditorType'),
             disabled: !activeTab,
             onSelect: () => activeTab && void switchEditorType(activeTab.id),
+          },
+          {
+            id: 'library',
+            label: t('action.library'),
+            onSelect: () => {
+              const workspaceId = workspaceRef.current;
+              if (workspaceId) void refreshLibrary(workspaceId);
+              setLibraryOpen(true);
+            },
           },
           {
             id: 'attachments',
@@ -1235,6 +1400,30 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       editorSurfaceStyle={editorSurfaceStyle}
+      libraryPanel={
+        libraryOpen ? (
+          <LibraryPanel
+            t={t}
+            workspaces={workspaces}
+            activeWorkspaceId={activeWorkspaceId}
+            folders={folders}
+            documents={workspaceDocs}
+            activeDocumentId={activeTab?.documentId ?? null}
+            onSwitchWorkspace={(id) => {
+              if (id !== activeWorkspaceId) void openWorkspace(id);
+            }}
+            onCreateWorkspace={(name) => void createWorkspace(name)}
+            onRenameWorkspace={(id, name) => void renameWorkspaceById(id, name)}
+            onDeleteWorkspace={(id) => void deleteWorkspaceById(id)}
+            onCreateFolder={(name, parentId) => void createFolder(name, parentId)}
+            onRenameFolder={(id, name) => void renameFolderById(id, name)}
+            onDeleteFolder={(id) => void deleteFolderById(id)}
+            onOpenDocument={(id) => void openDocumentById(id)}
+            onMoveDocument={(documentId, folderId) => void moveDocumentToFolder(documentId, folderId)}
+            onClose={() => setLibraryOpen(false)}
+          />
+        ) : null
+      }
       attachmentsPanel={
         attachmentsOpen && activeTab ? (
           <AttachmentsPanel

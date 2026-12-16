@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  Folder,
   DocumentPreferences,
   DocumentRecord,
   DocumentSummary,
@@ -12,6 +13,8 @@ import type {
   BodyInput,
   GroupPatch,
   NewAttachmentInput,
+  NewFolderInput,
+  NewWorkspaceInput,
   NewDocumentInput,
   NewGroupInput,
   StorePort,
@@ -48,6 +51,42 @@ export class IpcStore implements StorePort {
 
   ensureDefaultWorkspace(): Promise<Workspace> {
     return this.call('ensureDefaultWorkspace');
+  }
+
+  createWorkspace(input: NewWorkspaceInput): Promise<Workspace> {
+    return this.call('createWorkspace', input);
+  }
+
+  renameWorkspace(id: string, name: string): Promise<Workspace> {
+    return this.call('renameWorkspace', id, name);
+  }
+
+  deleteWorkspace(id: string): Promise<void> {
+    return this.call('deleteWorkspace', id);
+  }
+
+  listFolders(workspaceId: string): Promise<Folder[]> {
+    return this.call('listFolders', workspaceId);
+  }
+
+  createFolder(input: NewFolderInput): Promise<Folder> {
+    return this.call('createFolder', input);
+  }
+
+  renameFolder(id: string, name: string): Promise<Folder> {
+    return this.call('renameFolder', id, name);
+  }
+
+  moveFolder(id: string, parentId: string | null): Promise<Folder> {
+    return this.call('moveFolder', id, parentId);
+  }
+
+  deleteFolder(id: string): Promise<void> {
+    return this.call('deleteFolder', id);
+  }
+
+  setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary> {
+    return this.call('setDocumentFolder', documentId, folderId);
   }
 
   createDocument(input: NewDocumentInput): Promise<DocumentRecord> {

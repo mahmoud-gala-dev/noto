@@ -11,6 +11,21 @@ export const storeSchemas = {
   close: z.tuple([]),
   listWorkspaces: z.tuple([]),
   ensureDefaultWorkspace: z.tuple([]),
+  createWorkspace: z.tuple([z.object({ name: z.string().min(1).max(80) })]),
+  renameWorkspace: z.tuple([z.string().min(1), z.string().min(1).max(80)]),
+  deleteWorkspace: z.tuple([z.string().min(1)]),
+  listFolders: z.tuple([z.string().min(1)]),
+  createFolder: z.tuple([
+    z.object({
+      workspaceId: z.string().min(1),
+      name: z.string().min(1).max(80),
+      parentId: z.string().nullable().optional(),
+    }),
+  ]),
+  renameFolder: z.tuple([z.string().min(1), z.string().min(1).max(80)]),
+  moveFolder: z.tuple([z.string().min(1), z.string().nullable()]),
+  deleteFolder: z.tuple([z.string().min(1)]),
+  setDocumentFolder: z.tuple([z.string().min(1), z.string().nullable()]),
   createDocument: z.tuple([
     z.object({
       workspaceId: z.string().min(1),

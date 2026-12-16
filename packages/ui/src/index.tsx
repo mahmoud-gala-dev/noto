@@ -6,6 +6,8 @@ import { ContextMenuHost, type ContextMenuState } from './ContextMenuHost';
 export { ContextMenuHost } from './ContextMenuHost';
 export { AppearancePanel } from './AppearancePanel';
 export { AttachmentsPanel } from './AttachmentsPanel';
+export { LibraryPanel } from './LibraryPanel';
+export type { LibraryPanelProps } from './LibraryPanel';
 export type { AttachmentsPanelProps } from './AttachmentsPanel';
 export type { AppearancePanelProps } from './AppearancePanel';
 export { ConfirmDialog } from './ConfirmDialog';
@@ -64,6 +66,7 @@ export interface ShellProps {
   contextMenu: React.ReactNode;
   appearancePanel?: React.ReactNode;
   attachmentsPanel?: React.ReactNode;
+  libraryPanel?: React.ReactNode;
   notice?: string | null;
   editorSurfaceStyle?: Record<string, string>;
   editorStyle?: Record<string, string>;
@@ -284,6 +287,7 @@ export function Shell(props: ShellProps) {
       {props.contextMenu}
       {props.appearancePanel}
       {props.attachmentsPanel}
+      {props.libraryPanel}
       {props.notice ? (
         <div className="noto-notice" role="status">
           {props.notice}
