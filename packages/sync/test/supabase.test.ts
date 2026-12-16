@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SupabaseAuth, SupabaseTransport, type SupabaseSession } from '../src/index';
+import { needsRefresh, SupabaseAuth, SupabaseTransport, type SupabaseSession } from '../src/index';
 
 const config = { url: 'https://demo.supabase.co', anonKey: 'anon-key' };
 

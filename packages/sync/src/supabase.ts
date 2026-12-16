@@ -66,6 +66,11 @@ const sessionFrom = (payload: AuthResponse): SupabaseSession => {
   };
 };
 
+/** True when the access token is close enough to expiry to renew it first. */
+export function needsRefresh(session: SupabaseSession, skewMs = 5 * 60 * 1000): boolean {
+  return session.expiresAt - Date.now() <= skewMs;
+}
+
 export class SupabaseAuth {
   constructor(
     private readonly config: SupabaseConfig,
@@ -332,6 +337,78 @@ export class SupabaseTransport implements SyncTransport {
     const last = rows.length > 0 ? String(rows[rows.length - 1].server_rev) : cursor;
     return { operations, cursor: last };
   }
+}
+
+export interface AttachmentUpload {
+  attachmentId: string;
+  documentId: string;
+  filename: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  sha256: string;
+}
+
+/**
+ * Attachment bytes go to the private bucket, one folder per user, which is what the
+ * storage policy checks. The row in noto_attachments records where they went; the
+ * file itself is never read back through the database.
+ */
+export async function uploadAttachment(
+  config: SupabaseConfig,
+  session: SupabaseSession,
+  upload: AttachmentUpload,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ path: string; status: number }> {
+  const safeName = upload.filename.replace(/[^A-Za-z0-9._ -]+/g, '_').slice(0, 120);
+  const path = `${session.userId}/${upload.attachmentId}-${safeName}`;
+  const put = await fetchImpl(`${config.url}/storage/v1/object/noto-attachments/${path}`, {
+    method: 'POST',
+    headers: {
+      apikey: config.anonKey,
+      authorization: `Bearer ${session.accessToken}`,
+      'content-type': upload.mimeType || 'application/octet-stream',
+      'x-upsert': 'true',
+    },
+    body: upload.bytes as unknown as BodyInit,
+  });
+  if (!put.ok) throw new Error(`attachment upload failed (${put.status})`);
+  const row = await fetchImpl(`${config.url}/rest/v1/noto_attachments`, {
+    method: 'POST',
+    headers: {
+      apikey: config.anonKey,
+      authorization: `Bearer ${session.accessToken}`,
+      'content-type': 'application/json',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    },
+    body: JSON.stringify([
+      {
+        user_id: session.userId,
+        attachment_id: upload.attachmentId,
+        document_id: upload.documentId,
+        filename: upload.filename,
+        mime_type: upload.mimeType || 'application/octet-stream',
+        byte_size: upload.bytes.byteLength,
+        sha256: upload.sha256,
+        storage_path: path,
+      },
+    ]),
+  });
+  if (!row.ok && row.status !== 409) throw new Error(`attachment record failed (${row.status})`);
+  return { path, status: put.status };
+}
+
+/** Read the bytes back, for the download proof. */
+export async function downloadAttachment(
+  config: SupabaseConfig,
+  session: SupabaseSession,
+  path: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<Uint8Array> {
+  const response = await fetchImpl(`${config.url}/storage/v1/object/noto-attachments/${path}`, {
+    headers: { apikey: config.anonKey, authorization: `Bearer ${session.accessToken}` },
+  });
+  if (!response.ok) throw new Error(`attachment download failed (${response.status})`);
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 /** Map an outbox row to the transport's shape (payload arrives as JSON text). */

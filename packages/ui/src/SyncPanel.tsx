@@ -28,6 +28,7 @@ export interface SyncPanelProps {
   uploadedCount: number;
   uploadStatus: string | null;
   onSimulateUpload: () => void;
+  onUploadFiles: () => void;
   sessionEmail: string | null;
   authNotice: string | null;
   authBusy: boolean;
@@ -255,6 +256,10 @@ export function SyncPanel(props: SyncPanelProps) {
             {!configured ? (
               <button type="button" className="noto-sync-secondary" data-sync-simulate-upload="true" onClick={props.onSimulateUpload}>
                 {t('sync.simulateUpload')}
+              </button>
+            ) : props.sessionEmail ? (
+              <button type="button" className="noto-sync-primary" data-sync-upload="true" disabled={props.authBusy} onClick={props.onUploadFiles}>
+                {t('sync.uploadFiles')}
               </button>
             ) : null}
           </>

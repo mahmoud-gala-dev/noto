@@ -15,6 +15,7 @@ import {
   resolveDocumentAppearance,
   safeAttachmentName,
   sniffImageType,
+  sha256Hex,
   storedToAppearance,
   THEME_SURFACES,
   type Background,
@@ -49,7 +50,7 @@ import type {
   Workspace,
 } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { hasUnsyncedChanges, mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, toRemoteChanges, type MergeConflict, type SupabaseSession } from '@noto/sync';
+import { hasUnsyncedChanges, mergeRemote, needsRefresh, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, toRemoteChanges, uploadAttachment, type MergeConflict, type SupabaseSession } from '@noto/sync';
 import {
   conflictForPanel,
   connectErrorMessage,
@@ -74,6 +75,25 @@ import {
   type SaveState,
   type TabView,
 } from '@noto/ui';
+
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  json: 'application/json',
+};
+
+/** The content type the bucket should record for a file name. */
+const mimeOf = (filename: string): string => {
+  const extension = filename.split('.').pop()?.toLowerCase() ?? '';
+  return MIME_BY_EXT[extension] ?? 'application/octet-stream';
+};
 
 const WELCOME = `مرحباً بك في نوتو.
 Welcome to NOTO.
@@ -1300,14 +1320,28 @@ export function App({ store, platform, windowControls }: AppProps) {
 
   const openTransport = useCallback(async () => {
     if (!syncSettings || !syncSession) return null;
+    let session = syncSession;
+    if (needsRefresh(session) && authClient) {
+      try {
+        session = await authClient.refresh(session);
+        setSyncSession(session);
+        saveSyncSession(session);
+      } catch {
+        // A refused refresh means the session is gone: go local-only and say so.
+        setSyncSession(null);
+        saveSyncSession(null);
+        setAuthNotice(t('sync.sessionExpired'));
+        return null;
+      }
+    }
     const transport = new SupabaseTransport(
       { url: syncSettings.url, anonKey: syncSettings.anonKey },
-      syncSession,
+      session,
     );
     const device = await store.ensureSyncDevice({ name: 'Web', platform: 'web' });
     await transport.ensureDevice(device.id, device.name, device.platform);
     return transport;
-  }, [store, syncSession, syncSettings]);
+  }, [authClient, store, syncSession, syncSettings, t]);
 
   /**
    * Push what the outbox holds, with the real transport. Everything here is the
@@ -1393,6 +1427,80 @@ export function App({ store, platform, windowControls }: AppProps) {
     },
     [applyResolvedBody, syncConflicts, t],
   );
+
+  /**
+   * Upload this document's files to the bucket. The caps are the same ones the
+   * panel enforces, so a refused file never leaves the device.
+   */
+  const uploadAttachmentsToServer = useCallback(async () => {
+    const document = docRef.current;
+    if (!document || !syncSettings || !syncSession) {
+      setSyncUploadStatus(t('sync.needDocument'));
+      return;
+    }
+    setAuthBusy(true);
+    setSyncUploadStatus(null);
+    try {
+      let session = syncSession;
+      if (needsRefresh(session) && authClient) {
+        session = await authClient.refresh(session);
+        setSyncSession(session);
+        saveSyncSession(session);
+      }
+      const candidates = attachments.map((attachment) => ({
+        id: attachment.id,
+        documentId: document.id,
+        filename: attachment.filename,
+        byteSize: attachment.byteSize,
+      }));
+      const plan = planAttachmentUploads(candidates, 0, {
+        perFileBytes: MAX_ATTACHMENT_BYTES,
+        perDocumentBytes: MAX_TOTAL_ATTACHMENT_BYTES,
+      });
+      if (plan.refused.length > 0) {
+        setSyncUploadStatus(t('sync.uploadRefused', { count: String(plan.refused.length) }));
+      }
+      const report = await runAttachmentUploads(
+        plan,
+        {
+          upload: async (candidate) => {
+            const bytes = await store.getAttachmentBytes(candidate.id);
+            if (!bytes) throw new Error('bytes missing locally');
+            await uploadAttachment(
+              { url: syncSettings.url, anonKey: syncSettings.anonKey },
+              session,
+              {
+                attachmentId: candidate.id,
+                documentId: candidate.documentId,
+                filename: candidate.filename,
+                mimeType: mimeOf(candidate.filename),
+                bytes,
+                sha256: sha256Hex(bytes),
+              },
+            );
+          },
+        },
+        (progress) =>
+          setSyncUploadStatus(
+            t('sync.uploading', {
+              done: String(progress.completed),
+              total: String(progress.total),
+              name: progress.filename,
+            }),
+          ),
+      );
+      setSyncUploaded((current) => [...new Set([...current, ...report.uploaded])]);
+      setSyncUploadStatus(
+        report.failed.length > 0
+          ? t('sync.uploadFailed', { count: String(report.failed.length) })
+          : t('sync.uploadDone', { count: String(report.uploaded.length) }),
+      );
+    } catch (error) {
+      setSyncUploadStatus(t('sync.authFailed', { message: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [attachments, authClient, store, syncSession, syncSettings, t]);
 
   /**
    * Runs the real upload planner and uploader against a stand-in port, so the caps
@@ -1861,6 +1969,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             uploadedCount={syncUploaded.length}
             uploadStatus={syncUploadStatus}
             onSimulateUpload={() => void simulateUploads()}
+            onUploadFiles={() => void uploadAttachmentsToServer()}
             sessionEmail={syncSession?.email ?? null}
             authNotice={authNotice}
             authBusy={authBusy}
