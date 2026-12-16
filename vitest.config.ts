@@ -13,6 +13,7 @@ export default defineConfig({
       '@noto/storage': r('./packages/storage/src/index.ts'),
       '@noto/i18n': r('./packages/i18n/src/index.ts'),
       '@noto/editor': r('./packages/editor/src/index.ts'),
+      '@noto/sync': r('./packages/sync/src/index.ts'),
     },
   },
   test: {

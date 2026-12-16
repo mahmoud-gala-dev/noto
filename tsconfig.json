@@ -9,7 +9,8 @@
       "@noto/storage/dexie": ["./packages/storage/src/dexie.ts"],
       "@noto/i18n": ["./packages/i18n/src/index.ts"],
       "@noto/ui": ["./packages/ui/src/index.tsx"],
-      "@noto/editor": ["./packages/editor/src/index.ts"]
+      "@noto/editor": ["./packages/editor/src/index.ts"],
+      "@noto/sync": ["./packages/sync/src/index.ts"]
     }
   },
   "include": [

@@ -1,5 +1,5 @@
 import type { Translator } from '@noto/i18n';
-import { formatBytes } from '@noto/core';
+import { formatBytes, MAX_TOTAL_ATTACHMENT_BYTES } from '@noto/core';
 import type { Attachment } from '@noto/shared-types';
 
 export interface AttachmentsPanelProps {
@@ -23,6 +23,12 @@ export function AttachmentsPanel({ t, attachments, onInsertImage, onOpen, onDele
         </button>
       </header>
       <div className="noto-appearance-body">
+        <p className="noto-attachments-usage" data-attachment-usage={attachments.reduce((sum, item) => sum + item.byteSize, 0)}>
+          {t('attachments.usage', {
+            used: formatBytes(attachments.reduce((sum, item) => sum + item.byteSize, 0)),
+            total: formatBytes(MAX_TOTAL_ATTACHMENT_BYTES),
+          })}
+        </p>
         {attachments.length === 0 ? (
           <p className="noto-attachments-empty">{t('attachments.empty')}</p>
         ) : (

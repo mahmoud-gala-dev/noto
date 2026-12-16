@@ -10,6 +10,13 @@
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** The whole document's budget, so one file cannot fill the store. */
+export const MAX_TOTAL_ATTACHMENT_BYTES = 200 * 1024 * 1024;
+
+/** Whether one more file fits the document's total budget. */
+export function fitsBudget(usedBytes: number, incomingBytes: number): boolean {
+  return usedBytes + incomingBytes <= MAX_TOTAL_ATTACHMENT_BYTES;
+}
 
 export type ImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 

@@ -5,6 +5,8 @@ import {
   GROUP_PALETTE,
   MAX_ATTACHMENT_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_TOTAL_ATTACHMENT_BYTES,
+  fitsBudget,
   appearanceToStored,
   appearanceToStyle,
   fitRichDocument,
@@ -1264,6 +1266,11 @@ export function App({ store, platform, windowControls }: AppProps) {
         setNotice(t('media.tooLarge'));
         return null;
       }
+      const used = attachments.reduce((sum, item) => sum + item.byteSize, 0);
+      if (!fitsBudget(used, file.size)) {
+        setNotice(t('media.budgetFull'));
+        return null;
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sniffed = sniffImageType(bytes);
       const claimsImage = file.type.startsWith('image/');
@@ -1285,7 +1292,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       setAttachments((current) => [...current, record]);
       return { id: record.id, filename: record.filename };
     },
-    [objectUrlFor, store, t],
+    [attachments, objectUrlFor, store, t],
   );
 
   const resolveAttachment = useCallback((id: string): string | null => mediaUrlsRef.current.get(id) ?? null, []);

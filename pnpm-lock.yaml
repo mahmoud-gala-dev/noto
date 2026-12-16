@@ -324,6 +324,15 @@ importers:
         specifier: 4.4.7
         version: 4.4.7
 
+  packages/sync:
+    dependencies:
+      '@noto/core':
+        specifier: workspace:*
+        version: link:../core
+      '@noto/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+
   packages/ui:
     dependencies:
       '@noto/i18n':
