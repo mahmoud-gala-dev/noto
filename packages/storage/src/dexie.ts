@@ -336,7 +336,12 @@ export class DexieStore implements StorePort {
       });
       await this.conn.documents.update(documentId, { rev: doc.rev + 1, updatedAt: now });
     });
-    await this.enqueue('document_body', documentId, 'upsert', expectedRev, { rev: expectedRev + 1 });
+    await this.enqueue('document_body', documentId, 'upsert', expectedRev, {
+      rev: expectedRev + 1,
+      text: body.text,
+      format: body.format,
+      richJson: body.richJson ?? null,
+    });
     const record = await this.getDocument(documentId);
     if (!record) throw new Error(`document vanished during save: ${documentId}`);
     return record;

@@ -76,7 +76,7 @@ describe('SupabaseTransport', () => {
     entityId: 'doc-1',
     op: 'upsert' as const,
     baseRev: 3,
-    payload: { body: 'hello', format: 'text' },
+    payload: { text: 'hello', format: 'text' },
     createdAt: Date.parse('2026-12-16T12:00:00Z'),
     ...over,
   });
@@ -108,6 +108,22 @@ describe('SupabaseTransport', () => {
     const result = await transport.push([operation()]);
     expect(result.accepted).toEqual([]);
     expect(result.conflicts).toEqual([{ id: 'op-1', entityId: 'doc-1', serverRev: 9 }]);
+  });
+
+  it('creates the body when the server has no row yet, instead of inventing a conflict', async () => {
+    const { impl, calls } = fakeFetch([
+      (call) => (call.url.includes('noto_devices') ? json([{ id: 'device-uuid' }]) : null),
+      (call) => (call.method === 'PATCH' ? json([]) : null),
+      (call) => (call.url.includes('noto_bodies?select=rev') ? json([]) : null),
+      (call) => (call.method === 'POST' && call.url.endsWith('/noto_bodies') ? json([{ rev: 4 }]) : null),
+      (call) => (call.url.includes('noto_operations') ? new Response(null, { status: 201 }) : null),
+    ]);
+    const transport = new SupabaseTransport(config, session, impl);
+    await transport.ensureDevice('key-1', 'Chrome', 'web');
+    const result = await transport.push([operation()]);
+    expect(result.conflicts).toEqual([]);
+    expect(result.accepted).toEqual(['op-1']);
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/noto_bodies'))).toBe(true);
   });
 
   it('treats a duplicate operation log as success, so a retry is safe', async () => {

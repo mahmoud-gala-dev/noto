@@ -49,7 +49,7 @@ import type {
   Workspace,
 } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, toRemoteChanges, type MergeConflict, type SupabaseSession } from '@noto/sync';
+import { hasUnsyncedChanges, mergeRemote, planAttachmentUploads, readSyncConfig, resolveConflict, runAttachmentUploads, SupabaseAuth, SupabaseTransport, SyncEngine, toRemoteChanges, type MergeConflict, type SupabaseSession } from '@noto/sync';
 import {
   conflictForPanel,
   connectErrorMessage,
@@ -1275,7 +1275,10 @@ export function App({ store, platform, windowControls }: AppProps) {
         if (restored === 0) setPushNotice(t('sync.pullNothing'));
         return;
       }
-      const dirty = tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.dirty ?? false;
+      // An autosaved tab looks clean but its text may still be unpublished, so the
+      // outbox decides, not the tab's dirty flag.
+      const outbox = [...(await store.listSyncOperations('pending')), ...(await store.listSyncOperations('failed'))];
+      const dirty = hasUnsyncedChanges(outbox, document.id);
       const result = mergeRemote(
         [{ documentId: document.id, title: document.title, body: textRef.current, revision: revRef.current ?? 1, dirty }],
         mine,

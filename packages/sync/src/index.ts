@@ -2,7 +2,7 @@ export { MemoryTransport, toRemoteOperation } from './transport.js';
 export type { PullResult, PushResult, RemoteOperation, SyncTransport } from './transport.js';
 export { SyncEngine } from './engine.js';
 export type { ConflictReport, DrainOutcome, OutboxPort } from './engine.js';
-export { mergeRemote, resolveConflict, toRemoteChanges } from './merge.js';
+export { hasUnsyncedChanges, mergeRemote, resolveConflict, toRemoteChanges } from './merge.js';
 export { readSyncConfig, tokenRole } from './config.js';
 export { SupabaseAuth, SupabaseTransport, toOperation } from './supabase.js';
 export type { SupabaseConfig, SupabaseSession } from './supabase.js';

@@ -185,11 +185,11 @@ export class SupabaseTransport implements SyncTransport {
   }
 
   private async pushBody(operation: RemoteOperation): Promise<'accepted' | number> {
-    const payload = (operation.payload ?? {}) as { body?: string; richJson?: string | null; format?: string };
+    const payload = (operation.payload ?? {}) as { text?: string; body?: string; richJson?: string | null; format?: string };
     const body = {
       user_id: this.session.userId,
       document_id: operation.entityId,
-      body_text: payload.body ?? '',
+      body_text: payload.text ?? payload.body ?? '',
       rich_json: payload.richJson ?? null,
       format: payload.format ?? 'text',
       updated_at: nowIso(),
@@ -215,6 +215,20 @@ export class SupabaseTransport implements SyncTransport {
     if (!patched.ok) throw new Error(`body write failed (${patched.status})`);
     const rows = (await patched.json()) as { rev: number }[];
     if (rows.length > 0) return 'accepted';
+
+    const current = await this.currentRev(operation.entityId);
+    if (current !== 0) return current;
+
+    // The row does not exist on the server yet, which is what a first push from a
+    // device that has been offline looks like. Create it at the next revision
+    // instead of reporting a conflict that never happened.
+    const created = await this.rest('noto_bodies', {
+      method: 'POST',
+      headers: { prefer: 'return=representation' },
+      body: JSON.stringify([{ ...body, rev: operation.baseRev + 1 }]),
+    });
+    if (created.ok) return 'accepted';
+    // Another device created it in the meantime: that is a real conflict.
     return this.currentRev(operation.entityId);
   }
 

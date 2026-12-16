@@ -517,7 +517,12 @@ export class SqliteStore implements StorePort {
         .run(now, documentId);
     });
     // Only after the write commits: a rejected save must leave no queue entry.
-    this.enqueue('document_body', documentId, 'upsert', expectedRev, { rev: expectedRev + 1 });
+    this.enqueue('document_body', documentId, 'upsert', expectedRev, {
+        rev: expectedRev + 1,
+        text: body.text,
+        format: body.format,
+        richJson: body.richJson ?? null,
+      });
     const record = await this.getDocument(documentId);
     if (!record) throw new Error(`document vanished during save: ${documentId}`);
     return record;

@@ -50,9 +50,10 @@ export function toRemoteChanges(operations: RemoteOperation[]): RemoteChange[] {
       deviceId: operation.deviceId,
       updatedAt: new Date(operation.createdAt).toISOString(),
     };
-    const payload = (operation.payload ?? {}) as { body?: unknown; title?: unknown };
-    if (operation.entity === 'document_body' && typeof payload.body === 'string') {
-      next.body = payload.body;
+    const payload = (operation.payload ?? {}) as { text?: unknown; body?: unknown; title?: unknown };
+    const body = typeof payload.text === 'string' ? payload.text : payload.body;
+    if (operation.entity === 'document_body' && typeof body === 'string') {
+      next.body = body;
     }
     if (operation.entity === 'document' && typeof payload.title === 'string') {
       next.title = payload.title;
@@ -152,4 +153,22 @@ export function resolveConflict(conflict: MergeConflict, choice: ConflictChoice)
     keepLocal: true,
     baseRev: conflict.remoteRev,
   };
+}
+
+/**
+ * Whether this device still owes the server a write for a document.
+ *
+ * A tab that has been autosaved looks clean, but its text has not been accepted
+ * by the server yet, so treating it as clean would let an incoming change
+ * overwrite words the user just typed. The outbox is the honest answer.
+ */
+export function hasUnsyncedChanges(
+  operations: { entityId: string; status: string }[],
+  documentId: string,
+): boolean {
+  return operations.some(
+    (operation) =>
+      operation.entityId === documentId &&
+      (operation.status === 'pending' || operation.status === 'sent' || operation.status === 'failed'),
+  );
 }

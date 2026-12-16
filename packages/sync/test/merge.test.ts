@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeRemote, resolveConflict, toRemoteChanges, type LocalDocumentState, type RemoteChange } from '../src/index';
+import { hasUnsyncedChanges, mergeRemote, resolveConflict, toRemoteChanges, type LocalDocumentState, type RemoteChange } from '../src/index';
 
 const local = (over: Partial<LocalDocumentState> = {}): LocalDocumentState => ({
   documentId: 'doc-1',
@@ -89,7 +89,7 @@ describe('toRemoteChanges', () => {
         entityId: 'doc-1',
         op: 'upsert',
         baseRev: 3,
-        payload: { body: 'remote text' },
+        payload: { text: 'remote text' },
         createdAt: Date.parse('2026-12-16T10:00:00.000Z'),
         serverRev: 4,
       },
@@ -107,5 +107,18 @@ describe('toRemoteChanges', () => {
     ]);
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ documentId: 'doc-1', body: 'remote text', title: 'Renamed', serverRev: 5 });
+  });
+})
+describe('hasUnsyncedChanges', () => {
+  it('counts a pending, sent or failed operation for the document', () => {
+    expect(hasUnsyncedChanges([{ entityId: 'doc-1', status: 'pending' }], 'doc-1')).toBe(true);
+    expect(hasUnsyncedChanges([{ entityId: 'doc-1', status: 'failed' }], 'doc-1')).toBe(true);
+    expect(hasUnsyncedChanges([{ entityId: 'doc-1', status: 'sent' }], 'doc-1')).toBe(true);
+  });
+
+  it('ignores another document and an already acknowledged one', () => {
+    expect(hasUnsyncedChanges([{ entityId: 'doc-2', status: 'pending' }], 'doc-1')).toBe(false);
+    expect(hasUnsyncedChanges([{ entityId: 'doc-1', status: 'acked' }], 'doc-1')).toBe(false);
+    expect(hasUnsyncedChanges([], 'doc-1')).toBe(false);
   });
 });
