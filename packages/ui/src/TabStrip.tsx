@@ -48,6 +48,9 @@ export interface TabStripProps {
   onToggleGroupPinned: (id: string) => void;
   onDeleteGroup: (id: string) => void;
   onMoveTabToGroup: (tabId: string, groupId: string | null) => void;
+  onContextMenu: (tabId: string, x: number, y: number) => void;
+  onGroupContextMenu: (groupId: string, x: number, y: number) => void;
+  renameRequestId: string | null;
 }
 
 interface DragState {
@@ -123,6 +126,15 @@ export function TabStrip(props: TabStripProps) {
   );
 
   useEffect(() => {
+    if (!props.renameRequestId) return;
+    const tab = tabs.find((candidate) => candidate.id === props.renameRequestId);
+    if (tab) {
+      setRenamingId(tab.id);
+      setRenameValue(tab.title);
+    }
+  }, [props.renameRequestId, tabs]);
+
+  useEffect(() => {
     if (!activeTabId) return;
     const strip = stripRef.current;
     const element = strip?.querySelector<HTMLElement>(`[data-tab-id="${activeTabId}"]`);
@@ -189,6 +201,10 @@ export function TabStrip(props: TabStripProps) {
         onPointerUp={() => endDrag(true)}
         onPointerCancel={() => endDrag(false)}
         onClick={() => props.onSelect(tab.id)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          props.onContextMenu(tab.id, event.clientX, event.clientY);
+        }}
         onDoubleClick={() => {
           setRenamingId(tab.id);
           setRenameValue(tab.title);
@@ -270,6 +286,10 @@ export function TabStrip(props: TabStripProps) {
                   .filter(Boolean)
                   .join(' ')}
                 style={{ borderColor: color, color }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  props.onGroupContextMenu(group.id, event.clientX, event.clientY);
+                }}
                 onDoubleClick={() => {
                   setRenamingGroupId(group.id);
                   setGroupNameValue(group.name);

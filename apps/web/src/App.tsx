@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClosedTabsStack,
+  CommandRegistry,
   GROUP_PALETTE,
   groupColor,
   groupTabs,
@@ -18,7 +19,15 @@ import { CodeEditor } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
 import type { DocumentRecord, Tab, TabGroup } from '@noto/shared-types';
 import { RevConflictError, type StorePort } from '@noto/storage';
-import { Shell, type GroupView, type MenuGroup, type SaveState, type TabView } from '@noto/ui';
+import {
+  Shell,
+  ContextMenuHost,
+  type ContextMenuState,
+  type GroupView,
+  type MenuGroup,
+  type SaveState,
+  type TabView,
+} from '@noto/ui';
 
 const WELCOME = `مرحباً بك في نوتو.
 Welcome to NOTO.
@@ -78,6 +87,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [canReopen, setCanReopen] = useState(false);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [renameRequestId, setRenameRequestId] = useState<string | null>(null);
 
   const t = useMemo(() => createTranslator(locale), [locale]);
   const dir = directionFor(locale);
@@ -647,6 +658,94 @@ export function App({ store, platform, windowControls }: AppProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [addDocument, closeTabById, openTab, reopenClosed, saveNow, togglePin]);
 
+  const registry = useMemo(() => {
+    const r = new CommandRegistry();
+    const tabsNow = () => tabsRef.current;
+    r.register({ id: 'tab.close', scope: 'tab', titleKey: 'action.closeTab', enabled: () => true,
+      run: (ctx) => void closeTabById(ctx.tabId) });
+    r.register({ id: 'tab.closeOthers', scope: 'tab', titleKey: 'action.closeOthers',
+      enabled: () => tabsNow().length > 1,
+      run: (ctx) => void closeMany(planCloseOthers(tabsNow(), ctx.tabId)) });
+    r.register({ id: 'tab.closeToRight', scope: 'tab', titleKey: 'action.closeToRight',
+      enabled: (ctx) => planCloseToRight(tabsNow(), ctx.tabId).length > 0,
+      run: (ctx) => void closeMany(planCloseToRight(tabsNow(), ctx.tabId)) });
+    r.register({ id: 'tab.pin', scope: 'tab', titleKey: 'action.pin', enabled: (ctx) => !ctx.pinned,
+      run: (ctx) => void togglePin(ctx.tabId) });
+    r.register({ id: 'tab.unpin', scope: 'tab', titleKey: 'action.unpin', enabled: (ctx) => ctx.pinned,
+      run: (ctx) => void togglePin(ctx.tabId) });
+    r.register({ id: 'tab.rename', scope: 'tab', titleKey: 'action.rename', enabled: () => true,
+      run: (ctx) => setRenameRequestId(ctx.tabId) });
+    r.register({ id: 'tab.duplicate', scope: 'tab', titleKey: 'action.duplicate', enabled: () => true,
+      run: (ctx) => void duplicateTab(ctx.tabId) });
+    r.register({ id: 'tab.moveToGroup', scope: 'tab', titleKey: 'action.moveToGroup',
+      enabled: () => groupsRef.current.length > 0, run: () => undefined,
+      children: (ctx) => [
+        ...groupsRef.current.map((group) => `tab.moveTo.${group.id}`),
+        ...(ctx.groupId ? ['tab.moveTo.none'] : []),
+      ] });
+    for (const group of groupsRef.current) {
+      r.register({ id: `tab.moveTo.${group.id}`, scope: 'tab', titleKey: group.name,
+        enabled: (ctx) => ctx.groupId !== group.id,
+        run: (ctx) => void moveTabToGroup(ctx.tabId, group.id) });
+    }
+    r.register({ id: 'tab.moveTo.none', scope: 'tab', titleKey: 'action.ungroup', enabled: () => true,
+      run: (ctx) => void moveTabToGroup(ctx.tabId, null) });
+    r.register({ id: 'group.collapse', scope: 'tabGroup', titleKey: 'action.collapseGroup', enabled: () => true,
+      run: (ctx) => void updateGroup(ctx.groupId, { collapsed: true }) });
+    r.register({ id: 'group.expand', scope: 'tabGroup', titleKey: 'action.expandGroup', enabled: () => true,
+      run: (ctx) => void updateGroup(ctx.groupId, { collapsed: false }) });
+    r.register({ id: 'group.pin', scope: 'tabGroup', titleKey: 'action.pinGroup', enabled: () => true,
+      run: (ctx) => void updateGroup(ctx.groupId, { pinned: true }) });
+    r.register({ id: 'group.unpin', scope: 'tabGroup', titleKey: 'action.unpinGroup', enabled: () => true,
+      run: (ctx) => void updateGroup(ctx.groupId, { pinned: false }) });
+    r.register({ id: 'group.color', scope: 'tabGroup', titleKey: 'action.groupColor', enabled: () => true,
+      run: () => undefined, children: () => Object.keys(GROUP_PALETTE).map((token) => `group.color.${token}`) });
+    for (const token of Object.keys(GROUP_PALETTE) as Array<keyof typeof GROUP_PALETTE>) {
+      r.register({ id: `group.color.${token}`, scope: 'tabGroup', titleKey: token, enabled: () => true,
+        run: (ctx) => void updateGroup(ctx.groupId, { colorToken: token, colorHex: GROUP_PALETTE[token][resolvedTheme] }) });
+    }
+    r.register({ id: 'group.delete', scope: 'tabGroup', titleKey: 'action.deleteGroup', danger: true,
+      enabled: () => groupsRef.current.length > 1,
+      run: (ctx) => void deleteGroup(ctx.groupId) });
+    r.register({ id: 'editor.selectAll', scope: 'editor', titleKey: 'action.selectAll', enabled: () => true,
+      run: () => { document.execCommand('selectAll'); } });
+    r.register({ id: 'editor.copy', scope: 'editor', titleKey: 'action.copy', enabled: (ctx) => ctx.hasSelection,
+      run: () => { document.execCommand('copy'); } });
+    r.register({ id: 'editor.cut', scope: 'editor', titleKey: 'action.cut', enabled: (ctx) => ctx.hasSelection,
+      run: () => { document.execCommand('cut'); } });
+    return r;
+  }, [closeMany, closeTabById, deleteGroup, duplicateTab, moveTabToGroup, resolvedTheme, togglePin, updateGroup]);
+
+  const openTabMenu = useCallback((tabId: string, x: number, y: number) => {
+    const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!tab) return;
+    const ctx = { tabId, documentId: tab.documentId, groupId: tab.groupId, pinned: tab.pinned, dirty: tab.dirty };
+    setMenu({ x, y, items: registry.menu('tab', ctx), onSelect: (id) => void registry.run(id, ctx) });
+  }, [registry]);
+
+  const openGroupMenu = useCallback((groupId: string, x: number, y: number) => {
+    if (!groupsRef.current.some((group) => group.id === groupId)) return;
+    const ctx = {
+      groupId,
+      workspaceId: workspaceRef.current,
+      isDefault: false,
+      tabCount: tabsRef.current.filter((tab) => tab.groupId === groupId).length,
+    };
+    setMenu({ x, y, items: registry.menu('tabGroup', ctx), onSelect: (id) => void registry.run(id, ctx) });
+  }, [registry]);
+
+  const openEditorMenu = useCallback((x: number, y: number) => {
+    const selection = window.getSelection();
+    const ctx = {
+      documentId: docRef.current?.id ?? '',
+      editorType: 'plain' as const,
+      canUndo: true,
+      canRedo: true,
+      hasSelection: Boolean(selection && selection.toString().length > 0),
+    };
+    setMenu({ x, y, items: registry.menu('editor', ctx), onSelect: (id) => void registry.run(id, ctx) });
+  }, [registry]);
+
   const menus: MenuGroup[] = useMemo(
     () => [
       {
@@ -781,6 +880,11 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       onDeleteGroup={(id) => void deleteGroup(id)}
       onMoveTabToGroup={(tabId, groupId) => void moveTabToGroup(tabId, groupId)}
+      onTabContextMenu={openTabMenu}
+      onGroupContextMenu={openGroupMenu}
+      onEditorContextMenu={openEditorMenu}
+      renameRequestId={renameRequestId}
+      contextMenu={<ContextMenuHost state={menu} t={t} onClose={() => setMenu(null)} />}
       editor={
         activeTab ? (
           <CodeEditor

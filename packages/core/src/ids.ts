@@ -1,7 +1,13 @@
-import { ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 
-/** Sortable, collision-free across devices, generated without a server. */
-export const newId = (): string => ulid();
+const next = monotonicFactory();
+
+/**
+ * Sortable, collision-free across devices, generated without a server.
+ * Monotonic within a millisecond, so ids created in the same tick still sort in
+ * creation order, which is what the store's tie-break ordering relies on.
+ */
+export const newId = (): string => next();
 
 const ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 

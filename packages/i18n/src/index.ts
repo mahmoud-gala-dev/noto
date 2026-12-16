@@ -55,6 +55,11 @@ const en: Catalogue = {
   'action.collapseGroup': 'Collapse group',
   'action.expandGroup': 'Expand group',
   'group.default': 'Default',
+  'action.moveToGroup': 'Move to group',
+  'action.ungroup': 'Remove from group',
+  'action.selectAll': 'Select all',
+  'action.copy': 'Copy',
+  'action.cut': 'Cut',
 };
 
 const ar: Catalogue = {
@@ -102,6 +107,11 @@ const ar: Catalogue = {
   'action.collapseGroup': 'اطوِ المجموعة',
   'action.expandGroup': 'افرد المجموعة',
   'group.default': 'الافتراضية',
+  'action.moveToGroup': 'انقل لمجموعة',
+  'action.ungroup': 'شيله من المجموعة',
+  'action.selectAll': 'حدد الكل',
+  'action.copy': 'انسخ',
+  'action.cut': 'قص',
 };
 
 const catalogues: Record<Locale, Catalogue> = { en, ar };

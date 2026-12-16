@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Direction, Locale, Translator } from '@noto/i18n';
 import { TabStrip, type GroupView, type TabView } from './TabStrip';
+import { ContextMenuHost, type ContextMenuState } from './ContextMenuHost';
+
+export { ContextMenuHost } from './ContextMenuHost';
+export type { ContextMenuState } from './ContextMenuHost';
 
 export type { TabView, GroupView } from './TabStrip';
 export { TabStrip } from './TabStrip';
@@ -51,6 +55,11 @@ export interface ShellProps {
   onDeleteGroup: (id: string) => void;
   onMoveTabToGroup: (tabId: string, groupId: string | null) => void;
   editor: React.ReactNode;
+  contextMenu: React.ReactNode;
+  onTabContextMenu: (tabId: string, x: number, y: number) => void;
+  onGroupContextMenu: (groupId: string, x: number, y: number) => void;
+  onEditorContextMenu: (x: number, y: number) => void;
+  renameRequestId: string | null;
   title: string;
   onTitleChange: (value: string) => void;
   saveState: SaveState;
@@ -198,6 +207,9 @@ export function Shell(props: ShellProps) {
         onToggleGroupPinned={props.onToggleGroupPinned}
         onDeleteGroup={props.onDeleteGroup}
         onMoveTabToGroup={props.onMoveTabToGroup}
+        onContextMenu={props.onTabContextMenu}
+        onGroupContextMenu={props.onGroupContextMenu}
+        renameRequestId={props.renameRequestId}
       />
 
       <main className="noto-main">
@@ -210,7 +222,7 @@ export function Shell(props: ShellProps) {
               onChange={(event) => props.onTitleChange(event.target.value)}
               aria-label="Document title"
             />
-            {props.editor}
+            <div className="noto-editor-surface" onContextMenu={(event) => { event.preventDefault(); props.onEditorContextMenu(event.clientX, event.clientY); }}>{props.editor}</div>
           </section>
         ) : (
           <section className="noto-empty">
@@ -253,6 +265,8 @@ export function Shell(props: ShellProps) {
           </span>
         </span>
       </footer>
+
+      {props.contextMenu}
 
       {props.about.open && (
         <div className="noto-modal-backdrop" role="presentation" onClick={props.about.onClose}>

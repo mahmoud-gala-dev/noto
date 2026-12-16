@@ -677,3 +677,75 @@ body {
   font-weight: 700;
   padding: 2px 8px;
 }
+
+.noto-context-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 4px;
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+  box-shadow: var(--noto-shadow);
+}
+
+.noto-context-menu-item-wrap {
+  position: relative;
+}
+
+.noto-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  color: var(--noto-text);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.noto-context-menu-item:hover:not(:disabled),
+.noto-context-menu-item.is-active {
+  background: var(--noto-hover);
+}
+
+.noto-context-menu-item:disabled {
+  color: var(--noto-text-dim);
+  cursor: default;
+}
+
+.noto-context-menu-item.is-danger:not(:disabled) {
+  color: #c42b1c;
+}
+
+.noto-context-menu-title {
+  flex: 1;
+}
+
+.noto-context-menu-shortcut {
+  color: var(--noto-text-dim);
+  font-size: 11px;
+}
+
+.noto-context-submenu {
+  position: absolute;
+  inset-inline-start: calc(100% - 4px);
+  inset-block-start: -4px;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--noto-surface);
+  border: 1px solid var(--noto-border);
+  border-radius: var(--noto-radius);
+  box-shadow: var(--noto-shadow);
+}
+
+.noto-editor-surface {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
