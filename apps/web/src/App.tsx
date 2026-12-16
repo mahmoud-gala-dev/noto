@@ -1893,6 +1893,13 @@ export function App({ store, platform, windowControls }: AppProps) {
     // Text zoom multiplies the document size, so headings, code and body all follow.
     style['--noto-doc-size'] = `calc(${appearanceStyle.text.fontSize ?? '15px'} * ${textZoom})`;
     if (appearanceStyle.text.lineHeight) style['--noto-doc-line'] = appearanceStyle.text.lineHeight;
+    // Heading and code faces ride on custom properties, so pass them through.
+    if (appearanceStyle.text['--noto-heading-font']) {
+      style['--noto-heading-font'] = appearanceStyle.text['--noto-heading-font'];
+    }
+    if (appearanceStyle.text['--noto-code-font']) {
+      style['--noto-code-font'] = appearanceStyle.text['--noto-code-font'];
+    }
     style['--noto-doc-color'] = appearanceStyle.textColor;
     if (appearanceStyle.text.textAlign) style.textAlign = appearanceStyle.text.textAlign;
     return style;
