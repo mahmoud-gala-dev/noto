@@ -7,6 +7,8 @@ export { ContextMenuHost } from './ContextMenuHost';
 export { AppearancePanel } from './AppearancePanel';
 export { AttachmentsPanel } from './AttachmentsPanel';
 export { LibraryPanel } from './LibraryPanel';
+export { RecoveryBanner } from './RecoveryBanner';
+export type { RecoveryBannerProps } from './RecoveryBanner';
 export type { LibraryPanelProps } from './LibraryPanel';
 export type { AttachmentsPanelProps } from './AttachmentsPanel';
 export type { AppearancePanelProps } from './AppearancePanel';
@@ -31,7 +33,7 @@ export interface MenuGroup {
   items: MenuItem[];
 }
 
-export type SaveState = 'saved' | 'saving' | 'unsaved';
+export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
 
 export interface ShellProps {
   t: Translator;
@@ -164,7 +166,13 @@ function MenuBar({ menus }: { menus: MenuGroup[] }) {
 export function Shell(props: ShellProps) {
   const { t, dir, locale, platform, saveState } = props;
   const saveLabel =
-    saveState === 'saving' ? t('status.saving') : saveState === 'unsaved' ? t('status.unsaved') : t('status.saved');
+    saveState === 'saving'
+      ? t('status.saving')
+      : saveState === 'unsaved'
+        ? t('status.unsaved')
+        : saveState === 'error'
+          ? t('status.error')
+          : t('status.saved');
 
   return (
     <div className="noto-app" dir={dir} lang={locale}>

@@ -1,6 +1,7 @@
 import type {
   Attachment,
   Folder,
+  JournalEntry,
   DocumentPreferences,
   DocumentRecord,
   DocumentSummary,
@@ -147,6 +148,18 @@ export class IpcStore implements StorePort {
 
   setPreference(key: string, value: unknown): Promise<void> {
     return this.call('setPreference', key, value);
+  }
+
+  writeJournal(entry: JournalEntry): Promise<void> {
+    return this.call('writeJournal', entry);
+  }
+
+  listJournal(): Promise<JournalEntry[]> {
+    return this.call('listJournal');
+  }
+
+  clearJournal(documentId: string): Promise<void> {
+    return this.call('clearJournal', documentId);
   }
 
   addAttachment(input: NewAttachmentInput): Promise<Attachment> {

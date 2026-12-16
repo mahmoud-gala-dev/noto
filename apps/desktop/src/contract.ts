@@ -88,6 +88,17 @@ export const storeSchemas = {
   deleteGroup: z.tuple([z.string().min(1)]),
   getPreference: z.tuple([z.string().min(1)]),
   setPreference: z.tuple([z.string().min(1), z.unknown()]),
+  writeJournal: z.tuple([
+    z.object({
+      documentId: z.string().min(1),
+      text: z.string(),
+      richJson: z.string().nullable(),
+      format: EditorType,
+      updatedAt: z.number(),
+    }),
+  ]),
+  listJournal: z.tuple([]),
+  clearJournal: z.tuple([z.string().min(1)]),
   addAttachment: z.tuple([
     z.object({
       documentId: z.string().min(1),

@@ -128,3 +128,13 @@ export interface Attachment {
   storageKey: string;
   createdAt: EpochMs;
 }
+
+/** The text of a document as it was at the last keystroke, written before the
+ *  debounced save. It exists so a crash between two saves loses nothing. */
+export interface JournalEntry {
+  documentId: Id;
+  text: string;
+  richJson: string | null;
+  format: 'text' | 'rich';
+  updatedAt: EpochMs;
+}

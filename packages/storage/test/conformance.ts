@@ -259,6 +259,30 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(await store.getDocument(doc.id)).not.toBeNull();
     });
 
+    it('keeps a journal entry until the save that clears it', async () => {
+      const workspace = await store.ensureDefaultWorkspace();
+      const doc = await store.createDocument({ workspaceId: workspace.id });
+      await store.writeJournal({
+        documentId: doc.id,
+        text: 'typed but not saved',
+        richJson: null,
+        format: 'text',
+        updatedAt: 10,
+      });
+      const journal = await store.listJournal();
+      expect(journal.find((entry) => entry.documentId === doc.id)?.text).toBe('typed but not saved');
+      await store.writeJournal({
+        documentId: doc.id,
+        text: 'typed a little more',
+        richJson: null,
+        format: 'text',
+        updatedAt: 20,
+      });
+      expect((await store.listJournal()).filter((entry) => entry.documentId === doc.id)).toHaveLength(1);
+      await store.clearJournal(doc.id);
+      expect((await store.listJournal()).find((entry) => entry.documentId === doc.id)).toBeUndefined();
+    });
+
     it('stores attachment bytes and metadata, and deletes both', async () => {
       const workspace = await store.ensureDefaultWorkspace();
       const doc = await store.createDocument({ workspaceId: workspace.id });

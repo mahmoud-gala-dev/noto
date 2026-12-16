@@ -40,6 +40,7 @@ import type {
   DocumentRecord,
   DocumentSummary,
   Folder,
+  JournalEntry,
   Tab,
   TabGroup,
   Workspace,
@@ -50,6 +51,7 @@ import {
   AppearancePanel,
   AttachmentsPanel,
   LibraryPanel,
+  RecoveryBanner,
   ConfirmDialog,
   ContextMenuHost,
   type ContextMenuState,
@@ -126,6 +128,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [recovery, setRecovery] = useState<JournalEntry[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -153,6 +156,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const titleRef = useRef('');
   const revRef = useRef(1);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const journalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefLoadedRef = useRef(false);
   const closedRef = useRef(new ClosedTabsStack(25));
   const groupsRef = useRef<GroupView[]>([]);
@@ -245,6 +249,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       revRef.current = record.rev;
       setRev(record.rev);
       setSaveState('saved');
+      void store.clearJournal(record.id).catch(() => undefined);
       setTabsAndRef(
         tabsRef.current.map((tab) =>
           tab.id === activeTabRef.current ? { ...tab, title: record.title, dirty: false } : tab,
@@ -261,17 +266,48 @@ export function App({ store, platform, windowControls }: AppProps) {
           return;
         }
       }
-      setSaveState('unsaved');
+      setSaveState('error');
+      setNotice(t('save.failed'));
       throw error;
     }
-  }, [setTabsAndRef, store]);
+  }, [setTabsAndRef, store, t]);
+
+  /**
+   * Writes the text as it is right now, before the debounced save. A crash
+   * between two saves costs nothing: the journal is what the recovery banner
+   * reads on the next boot.
+   */
+  const writeJournal = useCallback(() => {
+    const documentId = activeDocumentIdRef.current;
+    if (!documentId) return;
+    const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+    const snapshot = richRef.current;
+    void store
+      .writeJournal({
+        documentId,
+        text: textRef.current,
+        richJson: snapshot ? JSON.stringify(snapshot) : null,
+        format: tab?.editorType === 'rich' ? 'rich' : 'text',
+        updatedAt: Date.now(),
+      })
+      .catch(() => undefined);
+  }, [store]);
+
+  const scheduleJournal = useCallback(() => {
+    if (journalTimer.current !== null) return;
+    journalTimer.current = setTimeout(() => {
+      journalTimer.current = null;
+      writeJournal();
+    }, 120);
+  }, [writeJournal]);
 
   const scheduleSave = useCallback(() => {
+    scheduleJournal();
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       void persist().catch((error: unknown) => console.error('NOTO save failed', error));
     }, SAVE_DEBOUNCE_MS);
-  }, [persist]);
+  }, [persist, scheduleJournal]);
 
   /** Writes the outgoing tab's cursor and scroll so the session restores exactly. */
   const rememberActiveTab = useCallback(async () => {
@@ -399,6 +435,19 @@ export function App({ store, platform, windowControls }: AppProps) {
 
       const docs = await store.listDocuments(workspaceId);
       const docIds = new Set(docs.map((doc) => doc.id));
+
+      // Anything the journal holds that never reached a save is offered back.
+      const journal = await store.listJournal().catch(() => [] as JournalEntry[]);
+      const pending: JournalEntry[] = [];
+      for (const entry of journal) {
+        const record = docIds.has(entry.documentId) ? await store.getDocument(entry.documentId) : null;
+        if (!record) {
+          await store.clearJournal(entry.documentId).catch(() => undefined);
+          continue;
+        }
+        if ((record.body?.text ?? '') !== entry.text) pending.push(entry);
+      }
+      setRecovery(pending);
       const storedTabs = (await store.listTabs(sessionId)).filter((tab) => docIds.has(tab.documentId));
       const open: OpenTab[] = [];
       for (const tab of storedTabs) {
@@ -509,6 +558,13 @@ export function App({ store, platform, windowControls }: AppProps) {
     },
     [refreshLibrary, store],
   );
+
+  const discardJournal = useCallback(async () => {
+    for (const entry of recovery) {
+      await store.clearJournal(entry.documentId).catch(() => undefined);
+    }
+    setRecovery([]);
+  }, [recovery, store]);
 
   const openDocumentById = useCallback(
     async (documentId: string) => {
@@ -992,6 +1048,37 @@ export function App({ store, platform, windowControls }: AppProps) {
     [applyEditorSwitch],
   );
   switchEditorTypeRef.current = switchEditorType;
+
+  const restoreJournal = useCallback(async () => {
+    const entries = recovery;
+    for (const entry of entries) {
+      const record = await store.getDocument(entry.documentId);
+      if (!record) continue;
+      await store
+        .saveBody(
+          entry.documentId,
+          {
+            text: entry.text,
+            richJson: entry.richJson,
+            format: entry.format === 'rich' ? 'rich' : 'text',
+            richStale: false,
+          },
+          record.rev,
+        )
+        .catch(() => undefined);
+      await store.clearJournal(entry.documentId).catch(() => undefined);
+    }
+    setRecovery([]);
+    const activeId = activeDocumentIdRef.current;
+    if (activeId && entries.some((entry) => entry.documentId === activeId)) {
+      const fresh = await store.getDocument(activeId);
+      if (fresh) applyRecord(fresh);
+    } else if (entries[0]) {
+      // Show the text that was recovered instead of leaving it behind a tab.
+      await openDocumentById(entries[0].documentId);
+    }
+    setNotice(t('recovery.restored'));
+  }, [applyRecord, openDocumentById, recovery, store, t]);
 
   const openTabMenu = useCallback((tabId: string, x: number, y: number) => {
     const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
@@ -1511,6 +1598,14 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       windowControls={windowControls}
     />
+    {recovery.length > 0 && (
+      <RecoveryBanner
+        t={t}
+        count={recovery.length}
+        onRestore={() => void restoreJournal()}
+        onDiscard={() => void discardJournal()}
+      />
+    )}
     <ConfirmDialog
       open={switchAsk !== null}
       title={t('confirm.switchRich.title')}

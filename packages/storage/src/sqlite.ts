@@ -26,7 +26,7 @@ import {
   type StorePort,
   type TabInput,
 } from './port.js';
-import type { Attachment, Folder } from '@noto/shared-types';
+import type { Attachment, Folder, JournalEntry } from '@noto/shared-types';
 
 type Row = Record<string, unknown>;
 
@@ -676,6 +676,41 @@ export class SqliteStore implements StorePort {
          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
       )
       .run(key, JSON.stringify(value ?? null), nowMs());
+  }
+
+  async writeJournal(entry: JournalEntry): Promise<void> {
+    // The journal from the Phase 0 schema is append-only: one row per write,
+    // read back as the newest row per document.
+    const next = this.conn
+      .prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM edit_journal WHERE document_id = ?')
+      .get(entry.documentId) as Row | undefined;
+    this.conn
+      .prepare(
+        `INSERT INTO edit_journal (document_id, seq, body_text, body_rich_json, format, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(entry.documentId, Number(next?.seq ?? 1), entry.text, entry.richJson, entry.format, entry.updatedAt);
+  }
+
+  async listJournal(): Promise<JournalEntry[]> {
+    const rows = this.conn
+      .prepare(
+        `SELECT e.* FROM edit_journal e
+         WHERE e.seq = (SELECT MAX(x.seq) FROM edit_journal x WHERE x.document_id = e.document_id)
+         ORDER BY e.created_at DESC`,
+      )
+      .all() as Row[];
+    return rows.map((row) => ({
+      documentId: String(row.document_id),
+      text: String(row.body_text ?? ''),
+      richJson: (row.body_rich_json as string | null) ?? null,
+      format: String(row.format) as JournalEntry['format'],
+      updatedAt: Number(row.created_at),
+    }));
+  }
+
+  async clearJournal(documentId: string): Promise<void> {
+    this.conn.prepare('DELETE FROM edit_journal WHERE document_id = ?').run(documentId);
   }
 
   async addAttachment(input: NewAttachmentInput): Promise<Attachment> {

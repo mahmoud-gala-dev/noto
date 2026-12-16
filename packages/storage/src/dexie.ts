@@ -5,6 +5,7 @@ import type {
   DocumentPreferences,
   Attachment,
   Folder,
+  JournalEntry,
   DocumentRecord,
   DocumentSummary,
   Session,
@@ -42,6 +43,7 @@ class NotoDexie extends Dexie {
   preferences!: Table<PreferenceRow, string>;
   documentPreferences!: Table<DocumentPreferences, string>;
   folders!: Table<Folder, string>;
+  editJournal!: Table<JournalEntry, string>;
   attachments!: Table<Attachment, string>;
   attachmentBytes!: Table<{ attachmentId: string; bytes: Uint8Array }, string>;
 
@@ -58,6 +60,7 @@ class NotoDexie extends Dexie {
       preferences: 'key',
       documentPreferences: 'documentId',
     });
+    this.version(4).stores({ editJournal: 'documentId' });
     this.version(3).stores({
       folders: 'id, workspaceId, parentId, position',
       documents: 'id, workspaceId, folderId, updatedAt',
@@ -421,6 +424,19 @@ export class DexieStore implements StorePort {
 
   async setPreference(key: string, value: unknown): Promise<void> {
     await this.conn.preferences.put({ key, value: value ?? null, updatedAt: nowMs() });
+  }
+
+  async writeJournal(entry: JournalEntry): Promise<void> {
+    await this.conn.editJournal.put(entry);
+  }
+
+  async listJournal(): Promise<JournalEntry[]> {
+    const rows = await this.conn.editJournal.toArray();
+    return rows.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async clearJournal(documentId: string): Promise<void> {
+    await this.conn.editJournal.delete(documentId);
   }
 
   async addAttachment(input: NewAttachmentInput): Promise<Attachment> {

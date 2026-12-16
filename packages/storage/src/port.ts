@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  JournalEntry,
   Folder,
   DocumentPreferences,
   DocumentRecord,
@@ -111,6 +112,10 @@ export interface StorePort {
 
   getPreference<T = unknown>(key: string): Promise<T | null>;
   setPreference(key: string, value: unknown): Promise<void>;
+  writeJournal(entry: JournalEntry): Promise<void>;
+  listJournal(): Promise<JournalEntry[]>;
+  clearJournal(documentId: string): Promise<void>;
+
   addAttachment(input: NewAttachmentInput): Promise<Attachment>;
   listAttachments(documentId: string): Promise<Attachment[]>;
   getAttachmentBytes(id: string): Promise<Uint8Array | null>;
