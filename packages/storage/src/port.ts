@@ -22,6 +22,17 @@ export interface NewDocumentInput {
   editorType?: EditorType;
 }
 
+/** A document that arrived from another device, keeping the server's identity. */
+export interface AdoptDocumentInput {
+  id: string;
+  workspaceId: string;
+  title?: string;
+  editorType?: EditorType;
+  text: string;
+  format?: 'text' | 'rich';
+  richJson?: string | null;
+}
+
 export interface BodyInput {
   text: string;
   richJson?: string | null;
@@ -99,6 +110,12 @@ export interface StorePort {
   setDocumentFolder(documentId: string, folderId: string | null): Promise<DocumentSummary>;
 
   createDocument(input: NewDocumentInput): Promise<DocumentRecord>;
+  /**
+   * Write a document that arrived from the server. It keeps the server's id and
+   * is deliberately not queued in the outbox: this device learned it, it did not
+   * author it, so pushing it back would be a pointless round trip.
+   */
+  adoptDocument(input: AdoptDocumentInput): Promise<DocumentRecord>;
   getDocument(id: string): Promise<DocumentRecord | null>;
   listDocuments(workspaceId: string): Promise<DocumentSummary[]>;
   saveBody(documentId: string, body: BodyInput, expectedRev: number): Promise<DocumentRecord>;

@@ -20,6 +20,7 @@ import type {
   NewAttachmentInput,
   NewFolderInput,
   NewWorkspaceInput,
+  AdoptDocumentInput,
   NewDocumentInput,
   NewGroupInput,
   StorePort,
@@ -96,6 +97,10 @@ export class IpcStore implements StorePort {
 
   createDocument(input: NewDocumentInput): Promise<DocumentRecord> {
     return this.call('createDocument', input);
+  }
+
+  adoptDocument(input: AdoptDocumentInput): Promise<DocumentRecord> {
+    return this.call('adoptDocument', input);
   }
 
   getDocument(id: string): Promise<DocumentRecord | null> {

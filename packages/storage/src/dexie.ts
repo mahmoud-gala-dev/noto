@@ -24,6 +24,7 @@ import {
   type NewAttachmentInput,
   type NewFolderInput,
   type NewWorkspaceInput,
+  type AdoptDocumentInput,
   type NewDocumentInput,
   type GroupPatch,
   type NewGroupInput,
@@ -268,6 +269,40 @@ export class DexieStore implements StorePort {
       await this.conn.bodies.add(body);
     });
     await this.enqueue('document', summary.id, 'upsert', null, { workspaceId: summary.workspaceId });
+    return { ...summary, body };
+  }
+
+  async adoptDocument(input: AdoptDocumentInput): Promise<DocumentRecord> {
+    const existing = await this.getDocument(input.id);
+    if (existing) return existing;
+    const now = nowMs();
+    const summary: DocumentSummary = {
+      id: input.id,
+      workspaceId: input.workspaceId,
+      folderId: null,
+      title: input.title ?? '',
+      editorType: input.editorType ?? 'plain',
+      language: null,
+      rev: 1,
+      isFavorite: false,
+      isPinned: false,
+      lastOpenedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    const body: DocumentBody = {
+      documentId: input.id,
+      text: input.text,
+      richJson: input.richJson ?? null,
+      format: input.format ?? 'text',
+      richStale: false,
+      updatedAt: now,
+    };
+    await this.conn.transaction('rw', this.conn.documents, this.conn.bodies, async () => {
+      await this.conn.documents.add(summary);
+      await this.conn.bodies.add(body);
+    });
     return { ...summary, body };
   }
 

@@ -46,6 +46,32 @@ export function runStoreConformance(label: string, create: () => Promise<Harness
       expect(Number.isInteger(doc.createdAt)).toBe(true);
     });
 
+    it('adopts a document from another device without queueing it for upload', async () => {
+      const workspace = await store.ensureDefaultWorkspace();
+      const adopted = await store.adoptDocument({
+        id: 'remote-doc-0000000000000001',
+        workspaceId: workspace.id,
+        title: 'From the other device',
+        text: 'text that arrived',
+      });
+      expect(adopted.id).toBe('remote-doc-0000000000000001');
+      const read = await store.getDocument('remote-doc-0000000000000001');
+      expect(read?.body?.text).toBe('text that arrived');
+      expect(read?.title).toBe('From the other device');
+      const pending = await store.listSyncOperations('pending');
+      expect(pending.some((operation) => operation.entityId === 'remote-doc-0000000000000001')).toBe(false);
+    });
+
+    it('adopting the same document twice keeps one copy and the first text', async () => {
+      const workspace = await store.ensureDefaultWorkspace();
+      await store.adoptDocument({ id: 'remote-doc-0000000000000002', workspaceId: workspace.id, text: 'first text' });
+      await store.adoptDocument({ id: 'remote-doc-0000000000000002', workspaceId: workspace.id, text: 'second text' });
+      const all = await store.listDocuments(workspace.id);
+      expect(all.filter((doc) => doc.id === 'remote-doc-0000000000000002')).toHaveLength(1);
+      const read = await store.getDocument('remote-doc-0000000000000002');
+      expect(read?.body?.text).toBe('first text');
+    });
+
     it('saves a body and bumps the revision', async () => {
       const workspace = await store.ensureDefaultWorkspace();
       const doc = await store.createDocument({ workspaceId: workspace.id });

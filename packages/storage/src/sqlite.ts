@@ -20,6 +20,7 @@ import {
   type NewAttachmentInput,
   type NewFolderInput,
   type NewWorkspaceInput,
+  type AdoptDocumentInput,
   type NewDocumentInput,
   type GroupPatch,
   type NewGroupInput,
@@ -369,6 +370,54 @@ export class SqliteStore implements StorePort {
     const row = this.conn.prepare('SELECT * FROM documents WHERE id = ?').get(documentId) as Row | undefined;
     if (!row) throw new Error(`document not found: ${documentId}`);
     return asSummary(row);
+  }
+
+  async adoptDocument(input: AdoptDocumentInput): Promise<DocumentRecord> {
+    const existing = await this.getDocument(input.id);
+    if (existing) return existing;
+    const now = nowMs();
+    const summary: DocumentSummary = {
+      id: input.id,
+      workspaceId: input.workspaceId,
+      folderId: null,
+      title: input.title ?? '',
+      editorType: input.editorType ?? 'plain',
+      language: null,
+      rev: 1,
+      isFavorite: false,
+      isPinned: false,
+      lastOpenedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    const format = input.format ?? 'text';
+    this.tx(() => {
+      this.conn
+        .prepare(
+          `INSERT INTO documents (id, workspace_id, folder_id, title, editor_type, language, rev, body_state,
+             is_favorite, is_pinned, last_opened_at, created_at, updated_at, deleted_at)
+           VALUES (?, ?, NULL, ?, ?, NULL, 1, 'clean', 0, 0, ?, ?, ?, NULL)`,
+        )
+        .run(input.id, input.workspaceId, summary.title, summary.editorType, now, now, now);
+      this.conn
+        .prepare(
+          `INSERT INTO document_bodies (document_id, body_text, body_rich_json, format, rich_stale, updated_at)
+           VALUES (?, ?, ?, ?, 0, ?)`,
+        )
+        .run(input.id, input.text, input.richJson ?? null, format, now);
+    });
+    return {
+      ...summary,
+      body: {
+        documentId: input.id,
+        text: input.text,
+        richJson: input.richJson ?? null,
+        format,
+        richStale: false,
+        updatedAt: now,
+      },
+    };
   }
 
   async createDocument(input: NewDocumentInput): Promise<DocumentRecord> {

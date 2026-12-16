@@ -1242,15 +1242,43 @@ export function App({ store, platform, windowControls }: AppProps) {
       const document = docRef.current;
       if (!document) return;
       const pulled = await transport.pull(null);
-      const changes = toRemoteChanges(pulled.operations).filter((change) => change.documentId === document.id);
+      const changes = toRemoteChanges(pulled.operations);
       if (changes.length === 0) {
         setPushNotice(t('sync.pullNothing'));
+        return;
+      }
+
+      // Documents this device has never seen are created from the server, which is
+      // what makes a fresh profile restore a library rather than only update it.
+      let restored = 0;
+      for (const change of changes) {
+        if (typeof change.body !== 'string') continue;
+        if (await store.getDocument(change.documentId)) continue;
+        const workspaceId = workspaceRef.current;
+        if (!workspaceId) continue;
+        await store.adoptDocument({
+          id: change.documentId,
+          workspaceId,
+          title: change.title ?? '',
+          text: change.body,
+        });
+        restored += 1;
+      }
+      if (restored > 0) {
+        const workspaceId = workspaceRef.current;
+        if (workspaceId) void refreshLibrary(workspaceId);
+        setPushNotice(t('sync.restored', { count: String(restored) }));
+      }
+
+      const mine = changes.filter((change) => change.documentId === document.id);
+      if (mine.length === 0) {
+        if (restored === 0) setPushNotice(t('sync.pullNothing'));
         return;
       }
       const dirty = tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.dirty ?? false;
       const result = mergeRemote(
         [{ documentId: document.id, title: document.title, body: textRef.current, revision: revRef.current ?? 1, dirty }],
-        changes,
+        mine,
       );
       if (result.conflicts.length > 0) {
         setSyncConflicts(result.conflicts);
@@ -1264,7 +1292,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         setPushNotice(t('sync.pullNothing'));
       }
     },
-    [applyResolvedBody, t],
+    [applyResolvedBody, refreshLibrary, store, t],
   );
 
   const openTransport = useCallback(async () => {
