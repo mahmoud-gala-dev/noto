@@ -77,7 +77,7 @@ export function RichEditor(props: RichEditorProps) {
       addAttributes: () => ({ attachmentId: { default: '' }, alt: { default: '' } }),
       parseHTML: () => [{ tag: 'img[data-attachment-id]' }],
       renderHTML: ({ HTMLAttributes }) => ['img', { ...HTMLAttributes, 'data-attachment-id': HTMLAttributes.attachmentId }],
-      addNodeView: () => ({ node }) => {
+      addNodeView: () => ({ node, editor, getPos }) => {
         const wrapper = document.createElement('div');
         wrapper.className = 'noto-image-wrap';
         const url = resolveRef.current?.(String(node.attrs.attachmentId ?? ''));
@@ -92,7 +92,52 @@ export function RichEditor(props: RichEditorProps) {
         img.loading = 'lazy';
         img.src = url;
         wrapper.append(img);
-        return { dom: wrapper };
+
+        /**
+         * A grip that moves the image with the pointer. A native drag of a node
+         * view is unreliable across browsers (and can duplicate the image), so the
+         * move is done as a transaction: delete where it was, insert where it lands.
+         */
+        const grip = document.createElement('button');
+        grip.type = 'button';
+        grip.className = 'noto-image-grip';
+        grip.title = 'Drag to move';
+        grip.setAttribute('aria-label', 'Drag to move the image');
+        grip.textContent = '⠿';
+        let startY = 0;
+        let startX = 0;
+        let dragging = false;
+        grip.addEventListener('pointerdown', (event: PointerEvent) => {
+          event.preventDefault();
+          startX = event.clientX;
+          startY = event.clientY;
+          dragging = true;
+          grip.setPointerCapture(event.pointerId);
+          wrapper.classList.add('is-dragging');
+        });
+        const finish = (event: PointerEvent) => {
+          if (!dragging) return;
+          dragging = false;
+          wrapper.classList.remove('is-dragging');
+          const moved = Math.abs(event.clientY - startY) + Math.abs(event.clientX - startX);
+          if (moved < 8) return;
+          const target = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+          const position = typeof getPos === 'function' ? getPos() : null;
+          if (!target || position === null || position === undefined) return;
+          const size = node.nodeSize;
+          const transaction = editor.state.tr;
+          transaction.delete(position, position + size);
+          const insertAt = target.pos > position ? target.pos - size : target.pos;
+          transaction.insert(Math.max(0, insertAt), node);
+          editor.view.dispatch(transaction);
+        };
+        grip.addEventListener('pointerup', finish);
+        grip.addEventListener('pointercancel', () => {
+          dragging = false;
+          wrapper.classList.remove('is-dragging');
+        });
+        wrapper.append(grip);
+        return { dom: wrapper, update: (updated: typeof node) => updated.type.name === node.type.name };
       },
     }),
   ).current;
