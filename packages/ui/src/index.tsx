@@ -84,6 +84,13 @@ export interface ShellProps {
   onTitleChange: (value: string) => void;
   saveState: SaveState;
   syncPending?: number;
+  /** Per-device text zoom, the direction override, and their controls. */
+  textZoom: number;
+  dirOverride: 'auto' | 'ltr' | 'rtl';
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onZoomReset: () => void;
+  onSetDirOverride: (value: 'auto' | 'ltr' | 'rtl') => void;
   wordCount: number;
   lineCount: number;
   rev: number;
@@ -298,6 +305,47 @@ export function Shell(props: ShellProps) {
           <span>
             {t('status.engine')}: <bdi>{props.engine}</bdi>
           </span>
+          <span className="noto-sep" aria-hidden="true">
+            ·
+          </span>
+          <span className="noto-zoom" role="group" aria-label={t('action.zoomIn')}>
+            <button
+              type="button"
+              className="noto-zoom-button"
+              onClick={props.onZoomOut}
+              title={t('action.zoomOut')}
+              aria-label={t('action.zoomOut')}
+            >
+              &#8722;
+            </button>
+            <button
+              type="button"
+              className="noto-zoom-value"
+              onClick={props.onZoomReset}
+              title={t('action.zoomReset')}
+              aria-label={t('action.zoomReset')}
+            >
+              {Math.round(props.textZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="noto-zoom-button"
+              onClick={props.onZoomIn}
+              title={t('action.zoomIn')}
+              aria-label={t('action.zoomIn')}
+            >
+              +
+            </button>
+          </span>
+          <button
+            type="button"
+            className="noto-dir-toggle"
+            onClick={() => props.onSetDirOverride(dir === 'rtl' ? 'ltr' : 'rtl')}
+            aria-pressed={dir === 'rtl'}
+            title={t('action.direction')}
+          >
+            {dir === 'rtl' ? 'RTL' : 'LTR'}
+          </button>
         </span>
       </footer>
 

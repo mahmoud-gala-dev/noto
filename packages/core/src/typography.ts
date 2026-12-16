@@ -2,7 +2,19 @@ import { z } from 'zod';
 import { HEX_COLOR } from './contrast.js';
 
 /** The families the app renders. The web app bundles the three named ones. */
-export const FONT_FAMILIES = ['System', 'Cairo', 'Tajawal', 'Amiri', 'Serif', 'Monospace'] as const;
+export const FONT_FAMILIES = [
+  'System',
+  'Cairo',
+  'Tajawal',
+  'Amiri',
+  'Noto Naskh Arabic',
+  'Reem Kufi',
+  'Inter',
+  'Lora',
+  'Serif',
+  'JetBrains Mono',
+  'Monospace',
+] as const;
 export type FontFamily = (typeof FONT_FAMILIES)[number];
 
 const FONT_STACKS: Record<FontFamily, string> = {
@@ -10,9 +22,22 @@ const FONT_STACKS: Record<FontFamily, string> = {
   Cairo: '"Cairo", ui-sans-serif, system-ui, sans-serif',
   Tajawal: '"Tajawal", ui-sans-serif, system-ui, sans-serif',
   Amiri: '"Amiri", "Times New Roman", serif',
+  'Noto Naskh Arabic': '"Noto Naskh Arabic", "Amiri", "Times New Roman", serif',
+  'Reem Kufi': '"Reem Kufi", "Cairo", ui-sans-serif, system-ui, sans-serif',
+  Inter: '"Inter", ui-sans-serif, system-ui, sans-serif',
+  Lora: '"Lora", Georgia, serif',
   Serif: 'Georgia, "Times New Roman", serif',
+  'JetBrains Mono': '"JetBrains Mono", ui-monospace, Consolas, monospace',
   Monospace: 'ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace',
 };
+
+/** The picker groups the bundled faces so the Arabic and Latin sets are obvious. */
+export const FONT_GROUPS: readonly { id: string; families: readonly FontFamily[] }[] = [
+  { id: 'arabic', families: ['Cairo', 'Tajawal', 'Amiri', 'Noto Naskh Arabic', 'Reem Kufi'] },
+  { id: 'latin', families: ['Inter', 'Lora', 'Serif'] },
+  { id: 'code', families: ['JetBrains Mono', 'Monospace'] },
+  { id: 'system', families: ['System'] },
+];
 
 /** Anything outside the list resolves to the system stack, never to raw input. */
 export function fontStack(family: string | null | undefined): string {
@@ -32,6 +57,9 @@ const HexSchema = z.string().regex(HEX_COLOR, 'expected #RRGGBB');
 
 export const TypographySchema = z.object({
   fontFamily: FontFamilySchema.nullable().default(null),
+  /** Headings and code carry their own face so they can differ from the body. */
+  headingFontFamily: FontFamilySchema.nullable().default(null),
+  codeFontFamily: FontFamilySchema.nullable().default(null),
   fontSizePx: z.number().min(8).max(96).nullable().default(null),
   fontWeight: z
     .union([z.literal(300), z.literal(400), z.literal(500), z.literal(600), z.literal(700)])
@@ -74,6 +102,8 @@ export function resolveTypography(layers: readonly TypographyLayer[]): Typograph
 export function typographyToStyle(t: Typography): Record<string, string> {
   const style: Record<string, string> = {};
   if (t.fontFamily) style.fontFamily = fontStack(t.fontFamily);
+  if (t.headingFontFamily) style['--noto-heading-font'] = fontStack(t.headingFontFamily);
+  if (t.codeFontFamily) style['--noto-code-font'] = fontStack(t.codeFontFamily);
   if (t.fontSizePx !== null) style.fontSize = `${t.fontSizePx}px`;
   if (t.fontWeight !== null) style.fontWeight = String(t.fontWeight);
   if (t.fontColor) style.color = t.fontColor;

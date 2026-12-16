@@ -12,8 +12,53 @@
 import { BACKGROUND_PRESETS, backgroundToStyle, type Background } from './background.js';
 import { BackgroundSchema } from './background.js';
 import { HEX_COLOR, contrastRatio, readableTextColor, relativeLuminance, type HexColor } from './contrast.js';
-import { resolveTypography, typographyToStyle, type Typography, type TypographyLayer } from './typography.js';
-export { FONT_FAMILIES, fontStack, type FontFamily } from './typography.js';
+import { FONT_FAMILIES, resolveTypography, typographyToStyle, type Typography, type TypographyLayer } from './typography.js';
+export { FONT_FAMILIES, FONT_GROUPS, fontStack, type FontFamily } from './typography.js';
+
+/** Heading and code faces have no column of their own; they travel in the
+ *  document preferences JSON, and a name outside the allowlist reads as unset. */
+export interface FontExtras {
+  headingFontFamily: string | null;
+  codeFontFamily: string | null;
+}
+
+const isFamily = (value: unknown): value is string =>
+  typeof value === 'string' && (FONT_FAMILIES as readonly string[]).includes(value);
+
+export function fontExtrasFromJson(customJson: string | null | undefined): FontExtras {
+  const empty: FontExtras = { headingFontFamily: null, codeFontFamily: null };
+  if (!customJson) return empty;
+  try {
+    const parsed = JSON.parse(customJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return empty;
+    return {
+      headingFontFamily: isFamily(parsed.headingFontFamily) ? parsed.headingFontFamily : null,
+      codeFontFamily: isFamily(parsed.codeFontFamily) ? parsed.codeFontFamily : null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function fontExtrasToJson(
+  typography: Typography,
+  existing: string | null | undefined,
+): string {
+  let base: Record<string, unknown> = {};
+  if (existing) {
+    try {
+      const parsed: unknown = JSON.parse(existing);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        base = parsed as Record<string, unknown>;
+      }
+    } catch {
+      base = {};
+    }
+  }
+  base.headingFontFamily = typography.headingFontFamily;
+  base.codeFontFamily = typography.codeFontFamily;
+  return JSON.stringify(base);
+}
 
 export const DEFAULT_BACKGROUND: Background = { kind: 'inherit' };
 

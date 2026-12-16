@@ -26,6 +26,8 @@ import {
   type RichSwitchWarning,
   groupColor,
   groupTabs,
+  fontExtrasFromJson,
+  fontExtrasToJson,
   nextActiveId,
   planCloseOthers,
   planCloseToRight,
@@ -127,6 +129,37 @@ interface UiPreferences {
 
 const SAVE_DEBOUNCE_MS = 600;
 
+/* Text zoom and text direction are device settings, not document settings:
+   they live in localStorage so each machine keeps its own reading comfort. */
+const ZOOM_KEY = 'noto.text-zoom';
+const DIR_KEY = 'noto.text-direction';
+const ZOOM_MIN = 0.7;
+const ZOOM_MAX = 2.4;
+const ZOOM_STEP = 0.1;
+type DirectionOverride = 'auto' | 'ltr' | 'rtl';
+
+const clampZoom = (value: number): number =>
+  Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(value * 100) / 100));
+
+function readTextZoom(): number {
+  try {
+    const raw = window.localStorage.getItem(ZOOM_KEY);
+    const parsed = raw === null ? 1 : Number(raw);
+    return Number.isFinite(parsed) && parsed >= ZOOM_MIN && parsed <= ZOOM_MAX ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function readDirOverride(): DirectionOverride {
+  try {
+    const raw = window.localStorage.getItem(DIR_KEY);
+    return raw === 'ltr' || raw === 'rtl' ? raw : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
 export interface AppProps {
   store: StorePort;
   platform: 'web' | 'desktop';
@@ -188,8 +221,12 @@ export function App({ store, platform, windowControls }: AppProps) {
   const richRef = useRef<RichDocument | null>(null);
   const [renameRequestId, setRenameRequestId] = useState<string | null>(null);
 
+  const [textZoom, setTextZoom] = useState<number>(readTextZoom);
+  const [dirOverride, setDirOverride] = useState<DirectionOverride>(readDirOverride);
+  const customJsonRef = useRef<string>('{}');
+
   const t = useMemo(() => createTranslator(locale), [locale]);
-  const dir = directionFor(locale);
+  const dir = dirOverride === 'auto' ? directionFor(locale) : dirOverride;
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
 
   const workspaceRef = useRef<string | null>(null);
@@ -937,6 +974,22 @@ export function App({ store, platform, windowControls }: AppProps) {
   }, [dir, locale]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(ZOOM_KEY, String(textZoom));
+    } catch {
+      /* private mode: the zoom still applies for this session */
+    }
+  }, [textZoom]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DIR_KEY, dirOverride);
+    } catch {
+      /* private mode: the direction still applies for this session */
+    }
+  }, [dirOverride]);
+
+  useEffect(() => {
     if (!prefLoadedRef.current) return;
     void store.setPreference('ui', { theme, locale, wordWrap });
   }, [theme, locale, wordWrap, store]);
@@ -950,7 +1003,16 @@ export function App({ store, platform, windowControls }: AppProps) {
       const mod = event.ctrlKey || event.metaKey;
       if (!mod) return;
       const key = event.key.toLowerCase();
-      if (key === 't' && event.shiftKey) {
+      if (key === '+' || key === '=') {
+        event.preventDefault();
+        setTextZoom((current) => clampZoom(current + ZOOM_STEP));
+      } else if (key === '-' || key === '_') {
+        event.preventDefault();
+        setTextZoom((current) => clampZoom(current - ZOOM_STEP));
+      } else if (key === '0') {
+        event.preventDefault();
+        setTextZoom(1);
+      } else if (key === 't' && event.shiftKey) {
         event.preventDefault();
         void reopenClosed();
       } else if (key === 't') {
@@ -1629,6 +1691,27 @@ export function App({ store, platform, windowControls }: AppProps) {
             checked: locale === 'ar',
             onSelect: () => setLocale('ar'),
           },
+          { id: 'zoom-in', label: t('action.zoomIn'), onSelect: () => setTextZoom((z) => clampZoom(z + ZOOM_STEP)) },
+          { id: 'zoom-out', label: t('action.zoomOut'), onSelect: () => setTextZoom((z) => clampZoom(z - ZOOM_STEP)) },
+          { id: 'zoom-reset', label: t('action.zoomReset'), onSelect: () => setTextZoom(1) },
+          {
+            id: 'dir-auto',
+            label: t('action.directionAuto'),
+            checked: dirOverride === 'auto',
+            onSelect: () => setDirOverride('auto'),
+          },
+          {
+            id: 'dir-ltr',
+            label: t('action.directionLtr'),
+            checked: dirOverride === 'ltr',
+            onSelect: () => setDirOverride('ltr'),
+          },
+          {
+            id: 'dir-rtl',
+            label: t('action.directionRtl'),
+            checked: dirOverride === 'rtl',
+            onSelect: () => setDirOverride('rtl'),
+          },
         ],
       },
       {
@@ -1637,7 +1720,7 @@ export function App({ store, platform, windowControls }: AppProps) {
         items: [{ id: 'about', label: t('about.title'), onSelect: () => setAboutOpen(true) }],
       },
     ],
-    [activeTab, addDocument, canReopen, locale, reopenClosed, saveNow, switchEditorType, t, theme, wordWrap],
+    [activeTab, addDocument, canReopen, dirOverride, locale, reopenClosed, saveNow, switchEditorType, t, theme, wordWrap],
   );
 
   const tabViews: TabView[] = tabs.map((tab) => ({
@@ -1781,7 +1864,13 @@ export function App({ store, platform, windowControls }: AppProps) {
       const prefs = await store.getDocumentPreferences(activeDocumentId).catch(() => null);
       if (cancelled) return;
       const stored = storedToAppearance(prefs);
-      setAppearanceLayer({ background: stored.background, typography: stored.typography });
+      const customJson = (prefs as { customJson?: string | null } | null)?.customJson ?? null;
+      customJsonRef.current = customJson ?? '{}';
+      const extras = fontExtrasFromJson(customJson);
+      setAppearanceLayer({
+        background: stored.background,
+        typography: { ...stored.typography, ...extras },
+      });
     })();
     return () => {
       cancelled = true;
@@ -1801,11 +1890,13 @@ export function App({ store, platform, windowControls }: AppProps) {
     const style: Record<string, string> = { ...appearanceStyle.surface };
     if (appearanceStyle.text.fontFamily) style['--noto-doc-font'] = appearanceStyle.text.fontFamily;
     if (appearanceStyle.text.fontSize) style['--noto-doc-size'] = appearanceStyle.text.fontSize;
+    // Text zoom multiplies the document size, so headings, code and body all follow.
+    style['--noto-doc-size'] = `calc(${appearanceStyle.text.fontSize ?? '15px'} * ${textZoom})`;
     if (appearanceStyle.text.lineHeight) style['--noto-doc-line'] = appearanceStyle.text.lineHeight;
     style['--noto-doc-color'] = appearanceStyle.textColor;
     if (appearanceStyle.text.textAlign) style.textAlign = appearanceStyle.text.textAlign;
     return style;
-  }, [appearanceStyle]);
+  }, [appearanceStyle, textZoom]);
 
   const appearanceTimer = useRef<number | null>(null);
   const saveAppearance = useCallback(
@@ -1815,14 +1906,17 @@ export function App({ store, platform, windowControls }: AppProps) {
       if (appearanceTimer.current !== null) window.clearTimeout(appearanceTimer.current);
       appearanceTimer.current = window.setTimeout(() => {
         appearanceTimer.current = null;
-        const stored = appearanceToStored(resolveDocumentAppearance(layer));
+        const resolved = resolveDocumentAppearance(layer);
+        const stored = appearanceToStored(resolved);
+        const customJson = fontExtrasToJson(resolved.typography, customJsonRef.current);
+        customJsonRef.current = customJson;
         void store
           .setDocumentPreferences({
             documentId,
             ...stored,
             editorTheme: null,
             wordWrap: null,
-            customJson: '{}',
+            customJson,
             updatedAt: Date.now(),
           })
           .catch((error: unknown) => console.error('NOTO appearance save failed', error));
@@ -2063,6 +2157,12 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       saveState={saveState}
       syncPending={syncPending}
+      textZoom={textZoom}
+      dirOverride={dirOverride}
+      onZoomIn={() => setTextZoom((z) => clampZoom(z + ZOOM_STEP))}
+      onZoomOut={() => setTextZoom((z) => clampZoom(z - ZOOM_STEP))}
+      onZoomReset={() => setTextZoom(1)}
+      onSetDirOverride={setDirOverride}
       wordCount={wordCount}
       lineCount={lineCount}
       rev={rev}

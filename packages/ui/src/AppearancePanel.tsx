@@ -1,7 +1,8 @@
 import type { Locale, Translator } from '@noto/i18n';
 import {
   BACKGROUND_PRESETS,
-  FONT_FAMILIES,
+  FONT_GROUPS,
+  fontStack,
   type Background,
   type BackgroundPreset,
   type Typography,
@@ -18,6 +19,37 @@ export interface AppearancePanelProps {
   onChangeTypography: (patch: TypographyLayer) => void;
   onReset: () => void;
   onClose: () => void;
+}
+
+/** One picker for body, headings and code: the bundled faces, grouped, each
+ *  option drawn in its own typeface so the choice is visible before it is made. */
+function FontSelect(props: {
+  t: Translator;
+  label: string;
+  value: string | null;
+  onChange: (family: string) => void;
+}) {
+  return (
+    <label className="noto-appearance-row">
+      <span>{props.label}</span>
+      <select
+        className="noto-appearance-select"
+        value={props.value ?? 'System'}
+        onChange={(event) => props.onChange(event.target.value)}
+        aria-label={props.label}
+      >
+        {FONT_GROUPS.map((group) => (
+          <optgroup key={group.id} label={props.t(`appearance.group.${group.id}`)}>
+            {group.families.map((family) => (
+              <option key={family} value={family} style={{ fontFamily: fontStack(family) }}>
+                {family}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 const WEIGHTS = [300, 400, 500, 600, 700] as const;
@@ -127,21 +159,24 @@ export function AppearancePanel(props: AppearancePanelProps) {
 
         <section className="noto-appearance-section">
           <h3>{t('appearance.text')}</h3>
-          <label className="noto-appearance-row">
-            <span>{t('appearance.font')}</span>
-            <select
-              className="noto-appearance-select"
-              value={typography.fontFamily ?? 'System'}
-              onChange={(event) => props.onChangeTypography({ fontFamily: event.target.value })}
-              aria-label={t('appearance.font')}
-            >
-              {FONT_FAMILIES.map((family) => (
-                <option key={family} value={family}>
-                  {family}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FontSelect
+            t={t}
+            label={t('appearance.font')}
+            value={typography.fontFamily}
+            onChange={(family) => props.onChangeTypography({ fontFamily: family })}
+          />
+          <FontSelect
+            t={t}
+            label={t('appearance.headingFont')}
+            value={typography.headingFontFamily}
+            onChange={(family) => props.onChangeTypography({ headingFontFamily: family })}
+          />
+          <FontSelect
+            t={t}
+            label={t('appearance.codeFont')}
+            value={typography.codeFontFamily}
+            onChange={(family) => props.onChangeTypography({ codeFontFamily: family })}
+          />
 
           <label className="noto-appearance-row">
             <span>{t('appearance.size')}</span>

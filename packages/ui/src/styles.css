@@ -1016,9 +1016,15 @@ body {
   font-size: 14px;
 }
 
-.noto-rich-content h1 { font-size: 24px; margin: 0.6em 0 0.3em; }
-.noto-rich-content h2 { font-size: 19px; margin: 0.6em 0 0.3em; }
-.noto-rich-content h3 { font-size: 16px; margin: 0.6em 0 0.3em; }
+.noto-rich-content h1 { font-size: 1.7em; margin: 0.6em 0 0.3em; }
+.noto-rich-content h2 { font-size: 1.35em; margin: 0.6em 0 0.3em; }
+.noto-rich-content h3 { font-size: 1.14em; margin: 0.6em 0 0.3em; }
+/* Headings keep their own face; em sizes follow the document size and the text zoom. */
+.noto-rich-content h1,
+.noto-rich-content h2,
+.noto-rich-content h3 {
+  font-family: var(--noto-heading-font, inherit);
+}
 .noto-rich-content p { margin: 0 0 0.7em; }
 .noto-rich-content ul,
 .noto-rich-content ol { padding-inline-start: 1.4em; margin: 0 0 0.7em; }
@@ -1034,10 +1040,10 @@ body {
   border-radius: 8px;
   padding: 10px 12px;
   overflow: auto;
-  font-family: var(--noto-mono);
-  font-size: 13px;
+  font-family: var(--noto-code-font, var(--noto-mono));
+  font-size: 0.92em;
 }
-.noto-rich-content code { font-family: var(--noto-mono); font-size: 13px; }
+.noto-rich-content code { font-family: var(--noto-code-font, var(--noto-mono)); font-size: 0.92em; }
 .noto-rich-content a { color: var(--noto-accent); }
 .noto-rich-content:focus-visible { outline: none; }
 
@@ -1240,7 +1246,7 @@ body {
   color: var(--noto-doc-color, var(--noto-text));
 }
 .noto-editor-surface .cm-scroller {
-  font-family: var(--noto-doc-font, var(--noto-mono));
+  font-family: var(--noto-code-font, var(--noto-doc-font, var(--noto-mono)));
 }
 
 .noto-editor-surface .noto-rich-content {
@@ -1483,3 +1489,37 @@ body {
 .noto-sync-pending {
   color: var(--noto-accent);
 }
+
+/* --------------------------------------------- status bar: zoom + direction --- */
+.noto-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.noto-zoom-button,
+.noto-zoom-value,
+.noto-dir-toggle {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 6px;
+  min-width: 22px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.noto-zoom-value { min-width: 44px; font-variant-numeric: tabular-nums; }
+.noto-zoom-button:hover,
+.noto-zoom-value:hover,
+.noto-dir-toggle:hover { background: var(--noto-surface-2); border-color: var(--noto-border); }
+.noto-zoom-button:focus-visible,
+.noto-zoom-value:focus-visible,
+.noto-dir-toggle:focus-visible { outline: 2px solid var(--noto-accent); outline-offset: 1px; }
+.noto-dir-toggle {
+  margin-inline-start: 6px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  border-color: var(--noto-border);
+}
+.noto-dir-toggle[aria-pressed='true'] { border-color: var(--noto-accent); color: var(--noto-accent); }
