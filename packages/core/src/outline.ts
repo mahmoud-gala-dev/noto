@@ -21,13 +21,14 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
 export function parseOutline(text: string): OutlineHeading[] {
   const headings: OutlineHeading[] = [];
   let offset = 0;
-  let fence: string | null = null;
+  let fence: { marker: string; length: number } | null = null;
   for (const line of text.split('\n')) {
     const fenceMatch = FENCE.exec(line);
     if (fenceMatch) {
       const marker = fenceMatch[1][0];
-      if (fence === null) fence = marker;
-      else if (fence === marker) fence = null;
+      const run = fenceMatch[1].length;
+      if (fence === null) fence = { marker, length: run };
+      else if (fence.marker === marker && run >= fence.length) fence = null;
       offset += line.length + 1;
       continue;
     }

@@ -17,3 +17,5 @@ export * from './images.js';
 export * from './search.js';
 export * from './hash.js';
 export * from './outline.js';
+export * from './snippets.js';
+export * from './prompts.js';

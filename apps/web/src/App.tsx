@@ -42,7 +42,13 @@ import {
   findMatches,
   makeSnippet,
   parseOutline,
+  parseSnippets,
+  filterPrompts,
+  filterSnippets,
+  snippetLanguages,
   foldForSearch,
+  type Snippet,
+  type PromptNote,
   type OutlineHeading,
   rankResults,
   searchNotes,
@@ -110,6 +116,8 @@ import {
   FileTextView,
   Palette,
   OutlinePanel,
+  SnippetsPanel,
+  PromptsPanel,
   type PaletteItem,
   type SearchRow,
   ContextMenuHost,
@@ -305,8 +313,17 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [snippetQuery, setSnippetQuery] = useState('');
+  const [snippetList, setSnippetList] = useState<Snippet[]>([]);
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const [promptQuery, setPromptQuery] = useState('');
+  const [promptList, setPromptList] = useState<PromptNote[]>([]);
   const [backupHidden, setBackupHidden] = useState(false);
   const openPaletteRef = useRef<() => void>(() => undefined);
+  const openSnippetsRef = useRef<() => Promise<void>>(async () => undefined);
+  const openPromptsRef = useRef<() => Promise<void>>(async () => undefined);
+  const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [hitState, setHitState] = useState<{ documentId: string; matches: SearchMatch[]; index: number } | null>(null);
@@ -1581,6 +1598,12 @@ export function App({ store, platform, windowControls }: AppProps) {
       event.preventDefault();
       void openSearch();
     };
+    const onScreenshotKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.code !== 'KeyV') return;
+      event.preventDefault();
+      void pasteScreenshotRef.current();
+    };
+    window.addEventListener('keydown', onScreenshotKey, true);
     const onPaletteKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.code !== 'KeyK') return;
       event.preventDefault();
@@ -1590,6 +1613,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     window.addEventListener('keydown', onSearchKey, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      window.removeEventListener('keydown', onScreenshotKey, true);
       window.removeEventListener('keydown', onPaletteKey, true);
       window.removeEventListener('keydown', onSearchKey, true);
       window.removeEventListener('keydown', onKeyDown, true);
@@ -2494,6 +2518,9 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:export', label: t('action.exportAll'), hint: t('palette.commandHint'), run: () => void exportArchive() },
       { id: 'cmd:backup', label: t('backup.choose'), hint: t('palette.commandHint'), run: () => void chooseBackupFolder() },
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
+      { id: 'cmd:prompts', label: t('prompts.title'), hint: t('palette.commandHint'), run: () => void openPromptsRef.current() },
+      { id: 'cmd:snippets', label: t('snippets.title'), hint: t('palette.commandHint'), run: () => void openSnippetsRef.current() },
+      { id: 'cmd:paste-image', label: t('screenshot.paste'), hint: 'Ctrl+Shift+V', run: () => void pasteScreenshotRef.current() },
       { id: 'cmd:files', label: t('action.attachments'), hint: t('palette.commandHint'), run: () => setAttachmentsOpen(true) },
       { id: 'cmd:library', label: t('action.library'), hint: t('palette.commandHint'), run: () => setLibraryOpen(true) },
       {
@@ -2530,6 +2557,89 @@ export function App({ store, platform, windowControls }: AppProps) {
     title,
     workspaceDocs,
   ]);
+
+  /** Reads every note's code blocks, with the open note as it stands now. */
+  const openSnippets = useCallback(async () => {
+    setSnippetsOpen(true);
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return;
+    const docs = await store.listDocuments(workspaceId);
+    const found: Snippet[] = [];
+    for (const doc of docs) {
+      const record = await store.getDocument(doc.id).catch(() => null);
+      if (!record) continue;
+      const live = doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '';
+      for (const snippet of parseSnippets(live)) {
+        found.push({ ...snippet, noteId: doc.id, noteTitle: record.title });
+      }
+    }
+    setSnippetList(found);
+  }, [store]);
+
+  openSnippetsRef.current = openSnippets;
+
+  const shownSnippets = useMemo(
+    () => filterSnippets(snippetList, snippetQuery).slice(0, 200),
+    [snippetList, snippetQuery],
+  );
+
+  const copySnippet = useCallback((snippet: Snippet) => {
+    void navigator.clipboard.writeText(snippet.code).then(
+      () => setNotice(t('snippets.copied')),
+      () => setNotice(t('snippets.copyFailed')),
+    );
+  }, [t]);
+
+  /** The folder the prompts live in, made the first time it is needed. */
+  const promptsFolder = useCallback(async (): Promise<Folder | null> => {
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return null;
+    const name = t('prompts.folder');
+    const folders = await store.listFolders(workspaceId).catch(() => [] as Folder[]);
+    const found = folders.find((folder) => folder.name === name);
+    if (found) return found;
+    return store.createFolder({ workspaceId, name, parentId: null }).catch(() => null);
+  }, [store, t]);
+
+  /** Every note in the prompts folder, read when the panel opens. */
+  const openPrompts = useCallback(async () => {
+    setPromptsOpen(true);
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return;
+    const folder = await promptsFolder();
+    if (!folder) return;
+    const docs = await store.listDocuments(workspaceId);
+    const prompts: PromptNote[] = [];
+    for (const doc of docs) {
+      if (doc.folderId !== folder.id) continue;
+      const record = await store.getDocument(doc.id).catch(() => null);
+      if (!record) continue;
+      const live = doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '';
+      prompts.push({ noteId: doc.id, title: record.title, text: live });
+    }
+    setPromptList(prompts);
+  }, [promptsFolder, store]);
+  openPromptsRef.current = openPrompts;
+
+  /** A new prompt starts as a note with a variable in it, so the idea is visible. */
+  const newPrompt = useCallback(async () => {
+    const folder = await promptsFolder();
+    if (!folder) return;
+    setPromptsOpen(false);
+    await addDocument({ title: t('prompts.newTitle'), folderId: folder.id, text: t('prompts.template') });
+  }, [addDocument, promptsFolder, t]);
+
+  const shownPrompts = useMemo(
+    () => filterPrompts(promptList, promptQuery).slice(0, 100),
+    [promptList, promptQuery],
+  );
+
+  const copyPrompt = useCallback((text: string) => {
+    void navigator.clipboard.writeText(text).then(
+      () => setNotice(t('prompts.copied')),
+      () => setNotice(t('snippets.copyFailed')),
+    );
+  }, [t]);
 
   const pickPaletteItem = useCallback((item: PaletteItem) => {
     setPaletteOpen(false);
@@ -2619,6 +2729,16 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('action.attachments'),
             disabled: !activeTab,
             onSelect: () => setAttachmentsOpen(true),
+          },
+          {
+            id: 'prompts',
+            label: t('prompts.title'),
+            onSelect: () => void openPrompts(),
+          },
+          {
+            id: 'snippets',
+            label: t('snippets.title'),
+            onSelect: () => void openSnippets(),
           },
           {
             id: 'outline',
@@ -2784,6 +2904,47 @@ export function App({ store, platform, windowControls }: AppProps) {
     [attachments, objectUrlFor, store, t],
   );
   attachFileRef.current = attachFile;
+
+  /** A picture from the clipboard goes into the note, and is read at once. */
+  const pasteImage = useCallback(
+    async (file: File) => {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const named = new File([file], `screenshot-${stamp}.png`, { type: file.type || 'image/png' });
+      const saved = await attachFile(named);
+      if (!saved) return;
+      const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+      if (tab?.editorType === 'rich') {
+        richEditorRef.current?.insertImage(saved.id, saved.filename);
+      } else {
+        codeEditorRef.current?.insertBlock(`![${saved.filename}](attachment:${saved.id})\n`, 2);
+      }
+      setNotice(t('screenshot.saved', { name: saved.filename }));
+    },
+    [attachFile, t],
+  );
+
+  /** The hotkey: read the clipboard itself, for when nothing is focused to paste into. */
+  const pasteScreenshot = useCallback(async () => {
+    const clipboard = navigator.clipboard as Clipboard & { read?: () => Promise<ClipboardItem[]> };
+    if (!clipboard?.read) {
+      setNotice(t('screenshot.unsupported'));
+      return;
+    }
+    try {
+      const items = await clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((value) => value.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        await pasteImage(new File([blob], 'screenshot.png', { type }));
+        return;
+      }
+      setNotice(t('screenshot.none'));
+    } catch {
+      setNotice(t('screenshot.blocked'));
+    }
+  }, [pasteImage, t]);
+  pasteScreenshotRef.current = pasteScreenshot;
 
   const resolveAttachment = useCallback((id: string): string | null => mediaUrlsRef.current.get(id) ?? null, []);
 
@@ -3070,7 +3231,35 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       attachmentsPanel={
-        outlineOpen && activeTab ? (
+        promptsOpen ? (
+          <PromptsPanel
+            t={t}
+            prompts={shownPrompts}
+            query={promptQuery}
+            onQueryChange={setPromptQuery}
+            onCopy={copyPrompt}
+            onNew={() => void newPrompt()}
+            onEdit={(prompt) => {
+              setPromptsOpen(false);
+              void openDocumentByIdRef.current?.(prompt.noteId);
+            }}
+            onClose={() => setPromptsOpen(false)}
+          />
+        ) : snippetsOpen ? (
+          <SnippetsPanel
+            t={t}
+            snippets={shownSnippets}
+            languages={snippetLanguages(snippetList)}
+            query={snippetQuery}
+            onQueryChange={setSnippetQuery}
+            onCopy={copySnippet}
+            onOpen={(snippet) => {
+              setSnippetsOpen(false);
+              void openDocumentByIdRef.current?.(snippet.noteId);
+            }}
+            onClose={() => setSnippetsOpen(false)}
+          />
+        ) : outlineOpen && activeTab ? (
           <OutlinePanel
             t={t}
             headings={outline}
