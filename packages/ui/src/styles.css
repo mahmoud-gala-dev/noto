@@ -3162,3 +3162,63 @@ body {
 .noto-timeline-title {
   font-size: 13px;
 }
+
+/* ------------------------------------------------------------ print sheet ---
+   The sheet only exists while the print dialog is open, and only the sheet
+   reaches the paper: the app around it is hidden in print. */
+.noto-print-sheet {
+  display: none;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .noto-print-sheet,
+  .noto-print-sheet * {
+    visibility: visible;
+  }
+
+  .noto-print-sheet {
+    display: block;
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 24px 28px;
+    background: #ffffff;
+    color: #111111;
+    font-family: var(--noto-doc-font, 'Cairo', 'Segoe UI', sans-serif);
+    font-size: 12pt;
+    line-height: 1.7;
+  }
+
+  .noto-print-title {
+    font-size: 20pt;
+    margin: 0 0 12px;
+  }
+
+  .noto-print-body h1 { font-size: 17pt; margin: 14px 0 6px; }
+  .noto-print-body h2 { font-size: 14.5pt; margin: 12px 0 5px; }
+  .noto-print-body h3 { font-size: 13pt; margin: 10px 0 4px; }
+  .noto-print-body h4,
+  .noto-print-body h5,
+  .noto-print-body h6 { font-size: 12pt; margin: 8px 0 4px; }
+  .noto-print-body p { margin: 0 0 7px; }
+  .noto-print-body ul { margin: 0 0 8px; padding-inline-start: 20px; }
+  .noto-print-body pre {
+    border: 1px solid #cccccc;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-family: ui-monospace, monospace;
+    font-size: 10pt;
+    white-space: pre-wrap;
+  }
+  .noto-print-body blockquote {
+    margin: 0 0 8px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid #bbbbbb;
+    color: #444444;
+  }
+  .noto-print-tasks { list-style: none; padding-inline-start: 0; }
+}

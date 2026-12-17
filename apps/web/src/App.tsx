@@ -92,6 +92,8 @@ import {
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
 import { isIndexableFile, loadFileTextIndex, readFileText, saveFileTextIndex, type FileTextIndex } from './file-index';
 import { buildArchive, readArchive, type ArchiveNote } from './archive';
+import { docxFileName, markdownToDocx, withoutLeadingTitle } from './docx';
+import { markdownToPrintHtml } from './print';
 import {
   BACKUP_FOLDER_KEY,
   BACKUP_LAST_KEY,
@@ -343,6 +345,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [kanbanOpen, setKanbanOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [dailyList, setDailyList] = useState<DailyNote[]>([]);
   const [snippetQuery, setSnippetQuery] = useState('');
   const [snippetList, setSnippetList] = useState<Snippet[]>([]);
@@ -361,6 +364,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const openKanbanRef = useRef<() => void>(() => undefined);
   const openTodayNoteRef = useRef<() => Promise<void>>(async () => undefined);
   const openTimelineRef = useRef<() => Promise<void>>(async () => undefined);
+  const exportWordRef = useRef<() => void>(() => undefined);
+  const printNoteRef = useRef<() => void>(() => undefined);
   const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -887,6 +892,44 @@ export function App({ store, platform, windowControls }: AppProps) {
       setArchiveBusy(false);
     }
   }, [collectArchive, t]);
+
+  /** The note as a Word file: a real .docx, not HTML renamed. */
+  const exportWord = useCallback(() => {
+    const name = title.trim() || t('doc.untitled');
+    try {
+      const bytes = markdownToDocx(name, withoutLeadingTitle(name, textRef.current));
+      const blob = new Blob([bytes as unknown as BlobPart], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = docxFileName(name);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setNotice(t('export.wordDone', { name: docxFileName(name) }));
+    } catch {
+      setNotice(t('export.failed'));
+    }
+  }, [t, title]);
+
+  /** The print sheet, and the browser's own print dialog on top of it. */
+  const printNote = useCallback(() => {
+    setPrintOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!printOpen) return;
+    const timer = window.setTimeout(() => window.print(), 120);
+    const after = () => setPrintOpen(false);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('afterprint', after);
+    };
+  }, [printOpen]);
 
   /** Writes one copy into the folder the user picked, and remembers when. */
   const runBackup = useCallback(
@@ -2599,6 +2642,8 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
       { id: 'cmd:today-note', label: t('action.todayNote'), hint: t('palette.commandHint'), run: () => void openTodayNoteRef.current() },
       { id: 'cmd:timeline', label: t('timeline.title'), hint: t('palette.commandHint'), run: () => void openTimelineRef.current() },
+      { id: 'cmd:word', label: t('action.exportWord'), hint: t('palette.commandHint'), run: () => exportWordRef.current() },
+      { id: 'cmd:pdf', label: t('action.exportPdf'), hint: t('palette.commandHint'), run: () => printNoteRef.current() },
       { id: 'cmd:kanban', label: t('kanban.title'), hint: t('palette.commandHint'), run: () => openKanbanRef.current() },
       { id: 'cmd:clean', label: t('action.cleanMarkdown'), hint: t('palette.commandHint'), run: () => cleanNoteRef.current() },
       { id: 'cmd:project', label: t('action.setProject'), hint: t('palette.commandHint'), run: () => setProjectDialog({ value: projectOf(projects, docRef.current?.id ?? '') }) },
@@ -2884,6 +2929,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   openTimelineRef.current = openTimeline;
 
   startTodayRef.current = startToday;
+  exportWordRef.current = exportWord;
+  printNoteRef.current = printNote;
   cleanNoteRef.current = cleanNote;
   buildReportRef.current = buildReport;
 
@@ -2991,6 +3038,18 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('kanban.title'),
             disabled: !activeTab,
             onSelect: () => openKanban(),
+          },
+          {
+            id: 'export-word',
+            label: t('action.exportWord'),
+            disabled: !activeTab,
+            onSelect: () => exportWord(),
+          },
+          {
+            id: 'export-pdf',
+            label: t('action.exportPdf'),
+            disabled: !activeTab,
+            onSelect: () => printNote(),
           },
           {
             id: 'clean-markdown',
@@ -3962,6 +4021,15 @@ export function App({ store, platform, windowControls }: AppProps) {
         <button type="button" onClick={() => setHitState(null)} aria-label={t('action.close')}>
           &#215;
         </button>
+      </div>
+    )}
+    {printOpen && (
+      <div className="noto-print-sheet" aria-hidden="true">
+        <h1 className="noto-print-title">{title || t('doc.untitled')}</h1>
+        <div
+          className="noto-print-body"
+          dangerouslySetInnerHTML={{ __html: markdownToPrintHtml(withoutLeadingTitle(title, text)) }}
+        />
       </div>
     )}
     <input

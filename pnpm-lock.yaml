@@ -206,6 +206,9 @@ importers:
       fake-indexeddb:
         specifier: 6.2.9
         version: 6.2.9
+      fflate:
+        specifier: 0.8.2
+        version: 0.8.2
       typescript:
         specifier: 7.0.2
         version: 7.0.2
