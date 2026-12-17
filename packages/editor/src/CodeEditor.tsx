@@ -427,7 +427,6 @@ class TaskWidget extends WidgetType {
     const wrap = document.createElement('div');
     wrap.className = 'noto-code-task';
     wrap.dataset.checked = this.checked ? '1' : '0';
-    wrap.dir = 'auto';
 
     const box = document.createElement('input');
     box.type = 'checkbox';
