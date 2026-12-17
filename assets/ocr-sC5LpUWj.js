@@ -1,0 +1,3 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/src-Dy6l7G55.js","assets/index-Cm_3baTA.js","assets/index-Nc3u7fB4.css"])))=>i.map(i=>d[i]);
+import{s as e,t}from"./index-Cm_3baTA.js";var n=null,r=e=>new URL(e,document.baseURI).href;async function i(){return n||=(async()=>(await t(()=>import(`./src-Dy6l7G55.js`).then(t=>e(t.default,1)),__vite__mapDeps([0,1,2]))).createWorker([`ara`,`eng`],1,{workerPath:r(`ocr/worker.min.js`),corePath:r(`ocr/tesseract-core-simd-lstm.wasm.js`),langPath:r(`tessdata`),cacheMethod:`none`,logger:()=>void 0,errorHandler:()=>void 0}))().catch(e=>{throw n=null,e})}async function a(e){return((await(await i()).recognize(e)).data.text??``).replace(/\s+\n/g,`
+`).trim()}export{a as recogniseImage};
