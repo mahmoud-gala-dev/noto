@@ -55,6 +55,8 @@ export interface CodeEditorHandle {
   applyText: (text: string, caret: number) => void;
   /** Replaces the selection with plain text, leaving the caret after it. */
   insertText: (text: string) => void;
+  /** Selects a hit, scrolls it into view and marks it for a moment. */
+  reveal: (from: number, to: number) => void;
   focus: () => void;
 }
 
@@ -665,6 +667,34 @@ const themeFor = (dark: boolean) =>
   );
 
 /**
+ * The hit a search landed on. It is drawn as a mark so the range stays visible
+ * while the caret is elsewhere, and it goes away on the next edit.
+ */
+const showHit = StateEffect.define<{ from: number; to: number } | null>();
+
+const hitHighlight = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update: (marks, transaction) => {
+    let next = transaction.docChanged ? Decoration.none : marks.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (!effect.is(showHit)) continue;
+      const value = effect.value;
+      next =
+        value === null
+          ? Decoration.none
+          : Decoration.set([
+              Decoration.mark({ class: 'noto-search-hit' }).range(
+                Math.max(0, Math.min(value.from, transaction.state.doc.length)),
+                Math.max(0, Math.min(value.to, transaction.state.doc.length)),
+              ),
+            ]);
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/**
  * Steps the caret out of the table it is sitting at the end of, so the block
  * draws itself. Only a caret parked on the last character of a table with a
  * body row moves: mid-row typing is left alone.
@@ -739,6 +769,7 @@ export function CodeEditor(props: CodeEditorProps) {
         imagePreview(() => resolveRef.current),
         tablePreview(() => tableLabelRef.current),
         taskPreview(),
+        hitHighlight,
         EditorView.domEventHandlers({
           // Right-clicking a spot acts on that spot: the app's menu asks the
           // editor what is under the caret, so the caret moves there first.
@@ -849,6 +880,21 @@ export function CodeEditor(props: CodeEditorProps) {
           changes: { from: selection.from, to: selection.to, insert: text },
           selection: { anchor: selection.from + text.length },
           scrollIntoView: true,
+        });
+        view.focus();
+      },
+      reveal: (from: number, to: number) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const length = view.state.doc.length;
+        const start = Math.max(0, Math.min(from, length));
+        const end = Math.max(start, Math.min(to, length));
+        view.dispatch({
+          selection: { anchor: start, head: end },
+          effects: [
+            showHit.of({ from: start, to: end }),
+            EditorView.scrollIntoView(start, { y: 'center' }),
+          ],
         });
         view.focus();
       },

@@ -14,4 +14,5 @@ export * from './media.js';
 export * from './tables.js';
 export * from './tasks.js';
 export * from './images.js';
+export * from './search.js';
 export * from './hash.js';

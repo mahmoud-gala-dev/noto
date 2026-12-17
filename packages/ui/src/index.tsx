@@ -14,6 +14,8 @@ export type { SidebarProps } from './Sidebar';
 export type { QuickControlsProps, DirectionChoice, ThemeChoice } from './QuickControls';
 export { SyncPanel } from './SyncPanel';
 export { RecoveryBanner } from './RecoveryBanner';
+export { SearchPanel } from './SearchPanel';
+export type { SearchPanelProps, SearchRow } from './SearchPanel';
 export type { RecoveryBannerProps } from './RecoveryBanner';
 export type { LibraryPanelProps } from './LibraryPanel';
 export type { AttachmentsPanelProps } from './AttachmentsPanel';
@@ -48,6 +50,10 @@ export interface ShellProps {
   dir: Direction;
   platform: 'web' | 'desktop';
   menus: MenuGroup[];
+  /** Opens the search over every note. */
+  onOpenSearch: () => void;
+  /** True while the search panel is open, for the button's own state. */
+  searchOpen?: boolean;
   tabs: TabView[];
   groups: GroupView[];
   theme: 'light' | 'dark';
@@ -218,6 +224,16 @@ export function Shell(props: ShellProps) {
         </div>
         <MenuBar menus={props.menus} />
         <div className="noto-header-right">
+          <button
+            type="button"
+            className={`noto-search-button${props.searchOpen ? ' is-on' : ''}`}
+            onClick={props.onOpenSearch}
+            title={`${t('search.openAll')} (Ctrl+Shift+F)`}
+            aria-label={t('search.openAll')}
+          >
+            <span aria-hidden="true">&#9906;</span>
+            <span className="noto-search-button-label">{t('search.short')}</span>
+          </button>
           <span className={`noto-save noto-save-${saveState}`} aria-live="polite">
             <span className="noto-dot" aria-hidden="true" />
             {saveLabel}

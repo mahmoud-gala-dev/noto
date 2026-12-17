@@ -2285,3 +2285,198 @@ body {
   gap: 8px;
   margin-block-start: 4px;
 }
+/* ------------------------------------------------------------ search ---
+   One panel over every note: a field, a line that says what was found, and a
+   list of hits with the words around them. The mark inside a snippet and the
+   mark inside the note are the same colour, so the eye carries over. */
+.noto-search-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--noto-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--noto-text-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.noto-search-button:hover,
+.noto-search-button.is-on {
+  color: var(--noto-text);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.noto-search-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-block-start: 12vh;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.noto-search {
+  width: min(680px, calc(100vw - 40px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--noto-border);
+  border-radius: 12px;
+  background: var(--noto-bg);
+  color: var(--noto-text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.noto-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--noto-border);
+}
+
+.noto-search-icon {
+  color: var(--noto-text-dim);
+  font-size: 14px;
+}
+
+.noto-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+}
+
+.noto-search-close {
+  border: 0;
+  background: transparent;
+  color: var(--noto-text-dim);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.noto-search-summary {
+  padding: 6px 14px;
+  border-block-end: 1px solid var(--noto-border);
+  color: var(--noto-text-dim);
+  font-size: 12px;
+}
+
+.noto-search-results {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.noto-search-row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.noto-search-row.is-active {
+  background: color-mix(in srgb, var(--noto-accent) 16%, transparent);
+}
+
+.noto-search-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.noto-search-note {
+  font-weight: 600;
+}
+
+.noto-search-count,
+.noto-search-badge {
+  flex: none;
+  color: var(--noto-text-dim);
+  font-size: 11px;
+}
+
+.noto-search-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--noto-border);
+  border-radius: 999px;
+}
+
+.noto-search-snippet {
+  color: var(--noto-text-dim);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noto-search-snippet mark,
+.noto-search-hit {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, #facc15 55%, transparent);
+  color: inherit;
+}
+
+.noto-search-hit {
+  box-shadow: 0 0 0 1px color-mix(in srgb, #facc15 70%, transparent);
+}
+
+/* The hit bar: which hit of how many, and the way to the next one. */
+.noto-hit-bar {
+  position: fixed;
+  inset-block-end: 40px;
+  inset-inline-end: 24px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--noto-border);
+  border-radius: 10px;
+  background: var(--noto-bg);
+  color: var(--noto-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  font-size: 12px;
+}
+
+.noto-hit-bar button {
+  min-width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.noto-hit-bar button:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.noto-hit-count {
+  padding-inline: 4px;
+  color: var(--noto-text-dim);
+}

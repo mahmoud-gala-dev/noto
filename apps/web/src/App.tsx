@@ -39,6 +39,11 @@ import {
   positionAfter,
   positionBetween,
   positionFirst,
+  findMatches,
+  makeSnippet,
+  rankResults,
+  searchNotes,
+  type SearchMatch,
   shortcutIndexToId,
   resolveShortcut,
   sortTabs,
@@ -84,6 +89,8 @@ import {
   SyncPanel,
   RecoveryBanner,
   ConfirmDialog,
+  SearchPanel,
+  type SearchRow,
   ContextMenuHost,
   type ContextMenuState,
   type GroupView,
@@ -253,6 +260,19 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [canReopen, setCanReopen] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ rows: number; columns: number } | null>(null);
+
+  // ------------------------------------------------------- search, every note ---
+  // The corpus is every note's title and text, read once when the panel opens.
+  // A search never touches the store: it folds the text and the query the same
+  // way and walks the result, so typing stays instant after the first read.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchCorpus, setSearchCorpus] = useState<{ id: string; title: string; text: string }[]>([]);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [hitState, setHitState] = useState<{ documentId: string; matches: SearchMatch[]; index: number } | null>(null);
+  const applyEditorSwitchRef = useRef<
+    ((tabId: string, next: 'rich' | 'plain', options?: { normalise?: boolean }) => Promise<void>) | null
+  >(null);
   const [editorKey, setEditorKey] = useState(0);
   const switchEditorTypeRef = useRef<(id: string) => Promise<void>>(async () => undefined);
   const richRef = useRef<RichDocument | null>(null);
@@ -620,13 +640,18 @@ export function App({ store, platform, windowControls }: AppProps) {
         return;
       }
       setTabsAndRef(open);
-      const first = sortTabs(open)[0];
+      // The note that was open when the app was last left comes back, with its
+      // caret; a tab that is gone falls back to the first one that is left.
+      const remembered = await store.getPreference<string>('activeTabId').catch(() => null);
+      const first = open.find((tab) => tab.id === remembered) ?? sortTabs(open)[0];
       if (first) {
         const record = await store.getDocument(first.documentId);
         if (record) {
           applyRecord(record);
           cursorRef.current = first.cursor;
           setActiveTabId(first.id);
+          // The caret is inside the note, so typing works without a click first.
+          window.setTimeout(() => codeEditorRef.current?.focus(), 140);
         }
       }
     },
@@ -704,6 +729,28 @@ export function App({ store, platform, windowControls }: AppProps) {
     setRecovery([]);
   }, [recovery, store]);
 
+  /** Reads every note's title and text, with the open one as it stands now. */
+  const openSearch = useCallback(async () => {
+    setSearchOpen(true);
+    setSearchBusy(true);
+    try {
+      const workspaceId = workspaceRef.current;
+      const docs = workspaceId ? await store.listDocuments(workspaceId) : [];
+      const notes: { id: string; title: string; text: string }[] = [];
+      for (const doc of docs) {
+        const record = await store.getDocument(doc.id);
+        if (!record) continue;
+        const live = doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '';
+        notes.push({ id: doc.id, title: record.title, text: live });
+      }
+      setSearchCorpus(notes);
+    } catch {
+      setSearchCorpus([]);
+    } finally {
+      setSearchBusy(false);
+    }
+  }, [store]);
+
   const openDocumentById = useCallback(
     async (documentId: string) => {
       const existing = tabsRef.current.find((tab) => tab.documentId === documentId);
@@ -742,6 +789,81 @@ export function App({ store, platform, windowControls }: AppProps) {
     },
     [openTab, setTabsAndRef, store],
   );
+
+  const searchResults = useMemo(
+    () => rankResults(searchNotes(searchCorpus, searchQuery), searchQuery),
+    [searchCorpus, searchQuery],
+  );
+
+  const searchRows = useMemo(() => {
+    const rows: SearchRow[] = [];
+    for (const result of searchResults) {
+      if (result.matches.length === 0) {
+        rows.push({
+          key: `${result.noteId}:title`,
+          noteId: result.noteId,
+          title: result.title,
+          index: 0,
+          total: 0,
+          titleMatch: true,
+          snippet: null,
+        });
+        continue;
+      }
+      result.matches.slice(0, 40).forEach((match, index) => {
+        rows.push({
+          key: `${result.noteId}:${index}`,
+          noteId: result.noteId,
+          title: result.title,
+          index,
+          total: result.matches.length,
+          titleMatch: false,
+          snippet: makeSnippet(result.text, match),
+        });
+      });
+    }
+    return rows.slice(0, 200);
+  }, [searchResults]);
+
+  /** Opens the note a result is in, then puts the caret on that hit. */
+  const pickSearchRow = useCallback(
+    async (row: SearchRow) => {
+      setSearchOpen(false);
+      const result = searchResults.find((candidate) => candidate.noteId === row.noteId);
+      const tab = tabsRef.current.find((candidate) => candidate.documentId === row.noteId);
+      if (tab && tab.editorType === 'rich') {
+        // The hits are offsets in the markdown, so the note is read as its text.
+        await applyEditorSwitchRef.current?.(tab.id, 'plain', { normalise: true });
+      }
+      await openDocumentById(row.noteId);
+      setHitState({ documentId: row.noteId, matches: result?.matches ?? [], index: row.index });
+    },
+    [openDocumentById, searchResults],
+  );
+
+  useEffect(() => {
+    if (!activeTabId) return;
+    void store.setPreference('activeTabId', activeTabId).catch(() => undefined);
+  }, [activeTabId, store]);
+
+  useEffect(() => {
+    if (!hitState) return;
+    const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+    if (!tab || tab.documentId !== hitState.documentId) return;
+    const match = hitState.matches[hitState.index];
+    if (!match) return;
+    // The editor mounts with the note, so the hit is placed after it is there.
+    const timer = window.setTimeout(() => codeEditorRef.current?.reveal(match.start, match.end), 80);
+    return () => window.clearTimeout(timer);
+  }, [hitState, activeTabId, text]);
+
+  const stepHit = useCallback((delta: number) => {
+    setHitState((current) => {
+      if (!current || current.matches.length === 0) return current;
+      const next = (current.index + delta + current.matches.length) % current.matches.length;
+      return { ...current, index: next };
+    });
+  }, []);
 
   const closeTabById = useCallback(
     async (tabId: string) => {
@@ -1147,8 +1269,17 @@ export function App({ store, platform, windowControls }: AppProps) {
           break;
       }
     };
+    const onSearchKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.code !== 'KeyF') return;
+      event.preventDefault();
+      void openSearch();
+    };
+    window.addEventListener('keydown', onSearchKey, true);
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onSearchKey, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [addDocument, closeTabById, openTab, reopenClosed, saveNow, togglePin]);
 
   /** Where the caret is in the code view, which is where a table action lands. */
@@ -1377,6 +1508,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     [applyEditorSwitch],
   );
   switchEditorTypeRef.current = switchEditorType;
+  applyEditorSwitchRef.current = applyEditorSwitch;
 
   const restoreJournal = useCallback(async () => {
     const entries = recovery;
@@ -2344,6 +2476,8 @@ export function App({ store, platform, windowControls }: AppProps) {
       dir={dir}
       platform={platform}
       menus={menus}
+      onOpenSearch={() => void openSearch()}
+      searchOpen={searchOpen}
       tabs={tabViews}
       groups={[]}
       theme={resolvedTheme}
@@ -2674,6 +2808,35 @@ export function App({ store, platform, windowControls }: AppProps) {
             </button>
           </div>
         </form>
+      </div>
+    )}
+    {searchOpen && (
+      <SearchPanel
+        t={t}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        rows={searchRows}
+        hits={searchResults.reduce((total, result) => total + result.matches.length, 0)}
+        notes={searchResults.length}
+        busy={searchBusy}
+        onPick={(row) => void pickSearchRow(row)}
+        onClose={() => setSearchOpen(false)}
+      />
+    )}
+    {hitState && hitState.matches.length > 1 && hitState.documentId === activeDocumentId && (
+      <div className="noto-hit-bar" role="status">
+        <span className="noto-hit-count">
+          {t('search.hitOf', { index: hitState.index + 1, total: hitState.matches.length })}
+        </span>
+        <button type="button" onClick={() => stepHit(-1)} aria-label={t('search.step')}>
+          &#8593;
+        </button>
+        <button type="button" onClick={() => stepHit(1)} aria-label={t('search.step')}>
+          &#8595;
+        </button>
+        <button type="button" onClick={() => setHitState(null)} aria-label={t('action.close')}>
+          &#215;
+        </button>
       </div>
     )}
     <input
