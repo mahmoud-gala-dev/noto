@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { applyTableOp, emptyTable, findTableAt, formatTable, splitTableRow } from '@noto/core';
+import {
+  applyTableOp,
+  emptyTable,
+  findTableAt,
+  findTableBlocks,
+  formatTable,
+  setTableCell,
+  splitTableRow,
+  tableBlockAt,
+} from '@noto/core';
 
 const TABLE = 'قبل\n\n| الشركة | الحالة |\n| --- | --- |\n| Lipton | مكتمل |\n\nبعد';
 
@@ -114,5 +123,49 @@ describe('table actions on the text', () => {
       ['1', '2'],
     ];
     expect(formatTable(rows)).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
+  });
+});
+
+describe('finding the tables in a note', () => {
+  it('finds his empty two-column table and keeps both empty cells', () => {
+    const text = 'الجدول\n\n| | |\n|---|---|\n| | |\n\nبعده';
+    const blocks = findTableBlocks(text);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.rows).toEqual([
+      ['', ''],
+      ['', ''],
+    ]);
+    const block = blocks[0];
+    expect(text.slice(block?.start, block?.end)).toBe('| | |\n|---|---|\n| | |');
+  });
+
+  it('reports a table with a header and no body rows', () => {
+    const blocks = findTableBlocks('| a | b |\n| --- | --- |');
+    expect(blocks[0]?.rows).toEqual([['a', 'b']]);
+  });
+
+  it('leaves a table inside a code fence alone', () => {
+    const text = '```\n| a | b |\n| --- | --- |\n```';
+    expect(findTableBlocks(text)).toEqual([]);
+  });
+
+  it('does not read a rule under a line with a pipe as a table', () => {
+    expect(findTableBlocks('a | b\n---')).toEqual([]);
+  });
+
+  it('finds the block the caret is in, and nothing outside it', () => {
+    const text = 'قبل\n\n| a | b |\n| --- | --- |\n| c | d |\n\nبعد';
+    expect(tableBlockAt(text, text.indexOf('c'))?.rows[1]).toEqual(['c', 'd']);
+    expect(tableBlockAt(text, text.indexOf('بعد'))).toBeNull();
+    expect(tableBlockAt(text, 0)).toBeNull();
+  });
+
+  it('replaces one cell and leaves the rest of the note as it was', () => {
+    const text = 'قبل\n\n| | |\n|---|---|\n| | |\n\nبعد';
+    const block = tableBlockAt(text, text.indexOf('| | |'));
+    expect(block).not.toBeNull();
+    const next = setTableCell(text, block!, 1, 1, 'تم');
+    expect(next).toBe('قبل\n\n|  |  |\n| --- | --- |\n|  | تم |\n\nبعد');
+    expect(splitTableRow(next.split('\n')[4] ?? '')).toEqual(['', 'تم']);
   });
 });

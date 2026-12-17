@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { findTableBlocks, findTaskLines, formatTable, nextTaskLine, tableBlockAt } from '@noto/core';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   bracketMatching,
@@ -141,6 +142,388 @@ const imagePreview = (resolve: () => ((id: string) => string | null) | undefined
     ],
   });
 
+/** How long a finished row waits before the table draws itself. */
+const SETTLE_MS = 650;
+
+const sameRows = (a: readonly string[][], b: readonly string[][]): boolean =>
+  a.length === b.length && a.every((cells, index) => (b[index] ?? []).join('\u0000') === cells.join('\u0000'));
+
+/**
+ * A table block drawn as the table itself: borders, a header row, and a field
+ * in every cell, empty ones included. The source comes back when the caret
+ * enters the block, which is how a table is edited as text.
+ *
+ * A cell is a real input, not an editable box: the widget sits inside the
+ * editor's content, where a plain editable region would read as a change to
+ * the document on every keystroke. The block is written back once, when the
+ * person leaves the table.
+ */
+class TableWidget extends WidgetType {
+  constructor(
+    readonly from: number,
+    readonly to: number,
+    readonly rows: string[][],
+    readonly sourceLabel: string,
+  ) {
+    super();
+  }
+
+  override eq(other: TableWidget): boolean {
+    return (
+      other.from === this.from &&
+      other.to === this.to &&
+      other.sourceLabel === this.sourceLabel &&
+      sameRows(other.rows, this.rows)
+    );
+  }
+
+  /** Typing in a cell belongs to the cell, not to the document. */
+  ignoreMutation(): boolean {
+    return true;
+  }
+
+  override toDOM(view: EditorView): HTMLElement {
+    const width = Math.max(1, ...this.rows.map((cells) => cells.length));
+    const grid = this.rows.map((cells) =>
+      Array.from({ length: width }, (_unused, index) => cells[index] ?? ''),
+    );
+    const original = grid.map((cells) => [...cells]);
+    const inputs: HTMLInputElement[][] = [];
+
+    const wrap = document.createElement('div');
+    wrap.className = 'noto-code-table';
+    wrap.setAttribute('role', 'group');
+
+    const table = document.createElement('table');
+    const head = document.createElement('thead');
+    const body = document.createElement('tbody');
+    table.append(head, body);
+    wrap.append(table);
+
+    const readGrid = (): string[][] => grid.map((cells) => cells.map((value) => value.trim()));
+    const isDirty = (next: string[][]): boolean =>
+      next.some((cells, row) => cells.some((value, column) => value !== (original[row]?.[column] ?? '')));
+
+    /** Writes the block back. `caret` says where the person goes next. */
+    const commit = (caret?: 'after' | 'start') => {
+      const next = readGrid();
+      const text = view.state.doc.toString();
+      let insert = isDirty(next) ? formatTable(next) : text.slice(this.from, this.to);
+      const tail = text.slice(this.to);
+      const needsNewline = caret === 'after' && !tail.startsWith('\n');
+      if (needsNewline) insert += '\n';
+      const anchor =
+        caret === 'start'
+          ? this.from
+          : caret === 'after'
+            ? this.from + insert.length + (needsNewline ? 0 : 1)
+            : view.state.selection.main.head;
+      view.dispatch({
+        changes: { from: this.from, to: this.to, insert },
+        selection: { anchor },
+        scrollIntoView: caret === 'after',
+      });
+      if (caret) view.focus();
+    };
+
+    const focusCell = (row: number, column: number, select: boolean) => {
+      const input = inputs[row]?.[column];
+      if (!input) return;
+      input.focus();
+      if (select) input.select();
+    };
+
+    const wire = (input: HTMLInputElement, rowIndex: number, column: number) => {
+      input.className = 'noto-code-cell';
+      input.type = 'text';
+      input.dir = 'auto';
+      input.spellcheck = false;
+      input.dataset.row = String(rowIndex);
+      input.dataset.column = String(column);
+      input.setAttribute('aria-label', `${rowIndex + 1}:${column + 1}`);
+      input.addEventListener('input', () => {
+        (grid[Number(input.dataset.row)] as string[])[Number(input.dataset.column)] = input.value;
+      });
+    };
+
+    const addRow = () => {
+      const row = document.createElement('tr');
+      const cells: HTMLInputElement[] = [];
+      const values: string[] = [];
+      for (let column = 0; column < width; column += 1) {
+        const cell = document.createElement('td');
+        const input = document.createElement('input');
+        wire(input, grid.length, column);
+        cell.append(input);
+        row.append(cell);
+        cells.push(input);
+        values.push('');
+      }
+      body.append(row);
+      inputs.push(cells);
+      grid.push(values);
+    };
+
+    const buildRow = (rowIndex: number, parent: HTMLElement) => {
+      const row = document.createElement('tr');
+      const cells: HTMLInputElement[] = [];
+      for (let column = 0; column < width; column += 1) {
+        const cell = document.createElement(rowIndex === 0 ? 'th' : 'td');
+        const input = document.createElement('input');
+        wire(input, rowIndex, column);
+        input.value = grid[rowIndex]?.[column] ?? '';
+        cell.append(input);
+        row.append(cell);
+        cells.push(input);
+      }
+      inputs[rowIndex] = cells;
+      parent.append(row);
+    };
+
+    grid.forEach((_cells, rowIndex) => buildRow(rowIndex, rowIndex === 0 ? head : body));
+
+    // The keyboard stays in the table until the person leaves it: Tab walks the
+    // cells, Enter goes down a row, and the last cell hands the caret back to
+    // the document so writing continues under the table.
+    wrap.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      const input = event.target as HTMLInputElement | null;
+      const row = Number(input?.dataset.row ?? '-1');
+      const column = Number(input?.dataset.column ?? '-1');
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        grid.forEach((cells, rowIndex) =>
+          cells.forEach((_value, columnIndex) => {
+            (grid[rowIndex] as string[])[columnIndex] = original[rowIndex]?.[columnIndex] ?? '';
+          }),
+        );
+        commit('after');
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (row < grid.length - 1) focusCell(row + 1, column, true);
+        else commit('after');
+        return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        const index = row * width + column + (event.shiftKey ? -1 : 1);
+        if (index >= 0 && index < grid.length * width) {
+          focusCell(Math.floor(index / width), index % width, true);
+        } else if (!event.shiftKey) {
+          addRow();
+          focusCell(grid.length - 1, 0, true);
+        } else {
+          focusCell(0, 0, true);
+        }
+      }
+    });
+
+    // A press in a cell must not move the editor's own caret, and a press on
+    // the table's edges must not either.
+    wrap.addEventListener('mousedown', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.tagName === 'INPUT') {
+        event.stopPropagation();
+        return;
+      }
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
+
+    wrap.addEventListener('focusout', (event) => {
+      const next = (event as FocusEvent).relatedTarget as Node | null;
+      if (next && wrap.contains(next)) return;
+      // The block is rebuilt as the caret leaves it, so this write waits for the
+      // editor to finish the change that removed the field.
+      window.setTimeout(() => {
+        if (wrap.isConnected) commit();
+      }, 0);
+    });
+
+    const source = document.createElement('button');
+    source.type = 'button';
+    source.className = 'noto-code-table-source';
+    source.title = this.sourceLabel;
+    source.setAttribute('aria-label', this.sourceLabel);
+    source.textContent = '</>';
+    source.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      commit('start');
+    });
+    wrap.append(source);
+
+    return wrap;
+  }
+}
+
+/** Asks the table decorations to be rebuilt without the document changing. */
+const refreshTables = StateEffect.define<null>();
+
+function tableDecorations(state: EditorState, sourceLabel: string): DecorationSet {
+  const ranges = [];
+  const selection = state.selection.main;
+  for (const block of findTableBlocks(state.doc.toString())) {
+    if (selection.to >= block.start && selection.from <= block.end) continue;
+    ranges.push(
+      Decoration.replace({
+        widget: new TableWidget(block.start, block.end, block.rows, sourceLabel),
+        block: true,
+      }).range(block.start, block.end),
+    );
+  }
+  return Decoration.set(ranges, true);
+}
+
+const tablePreview = (resolve: () => string) =>
+  StateField.define<DecorationSet>({
+    create: (state) => tableDecorations(state, resolve()),
+    update: (decorations, transaction) => {
+      const refreshed = transaction.effects.some((effect) => effect.is(refreshTables));
+      if (!transaction.docChanged && !transaction.selection && !refreshed) return decorations;
+      return tableDecorations(transaction.state, resolve());
+    },
+    provide: (field) => [
+      EditorView.decorations.from(field),
+      EditorView.atomicRanges.of((view) => view.state.field(field, false) ?? Decoration.none),
+    ],
+  });
+
+/**
+ * A task item drawn as a checkbox with its text beside it. The tick is written
+ * to the document, so it is the note itself that remembers it; the text comes
+ * back as source when the caret reaches the line.
+ */
+class TaskWidget extends WidgetType {
+  constructor(
+    readonly from: number,
+    readonly to: number,
+    readonly checked: boolean,
+    readonly text: string,
+    readonly markOffset: number,
+    readonly textOffset: number,
+  ) {
+    super();
+  }
+
+  override eq(other: TaskWidget): boolean {
+    return (
+      other.from === this.from &&
+      other.to === this.to &&
+      other.checked === this.checked &&
+      other.text === this.text &&
+      other.textOffset === this.textOffset
+    );
+  }
+
+  ignoreMutation(): boolean {
+    return true;
+  }
+
+  override toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'noto-code-task';
+    wrap.dataset.checked = this.checked ? '1' : '0';
+    wrap.dir = 'auto';
+
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'noto-code-task-box';
+    box.checked = this.checked;
+    box.setAttribute('aria-label', this.text || 'task');
+    box.addEventListener('change', () => {
+      const text = view.state.doc.toString();
+      const mark = text[this.markOffset];
+      if (mark === undefined) return;
+      view.dispatch({
+        changes: { from: this.markOffset, to: this.markOffset + 1, insert: box.checked ? 'x' : ' ' },
+      });
+    });
+
+    const label = document.createElement('span');
+    label.className = 'noto-code-task-text';
+    label.textContent = this.text;
+    // Pressing the text puts the caret in the line, which brings the source
+    // back for editing, exactly like the picture and the table.
+    label.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const at = Math.min(this.textOffset, view.state.doc.length);
+      view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+      view.focus();
+    });
+
+    wrap.append(box, label);
+    wrap.addEventListener('mousedown', (event) => {
+      if ((event.target as HTMLElement | null)?.tagName === 'INPUT') event.stopPropagation();
+    });
+
+    return wrap;
+  }
+}
+
+function taskDecorations(state: EditorState): DecorationSet {
+  const ranges = [];
+  const text = state.doc.toString();
+  const selection = state.selection.main;
+  for (const line of findTaskLines(text)) {
+    // The line being typed stays source, so a list is written a line at a time
+    // while the items above it are already boxes.
+    if (selection.to >= line.start && selection.from <= line.end) continue;
+    ranges.push(
+      Decoration.replace({
+        widget: new TaskWidget(
+          line.start,
+          line.end,
+          line.checked,
+          line.text,
+          line.markOffset,
+          line.textOffset,
+        ),
+        block: true,
+      }).range(line.start, line.end),
+    );
+  }
+  return Decoration.set(ranges, true);
+}
+
+const taskPreview = () =>
+  StateField.define<DecorationSet>({
+    create: (state) => taskDecorations(state),
+    update: (decorations, transaction) => {
+      if (!transaction.docChanged && !transaction.selection) return decorations;
+      return taskDecorations(transaction.state);
+    },
+    provide: (field) => [
+      EditorView.decorations.from(field),
+      EditorView.atomicRanges.of((view) => view.state.field(field, false) ?? Decoration.none),
+    ],
+  });
+
+/** Enter at the end of a task item starts the next one; an empty one ends the list. */
+const continueTaskList = (view: EditorView): boolean => {
+  const selection = view.state.selection.main;
+  if (!selection.empty) return false;
+  const line = view.state.doc.lineAt(selection.head);
+  if (selection.head !== line.to) return false;
+  const match = /^(\s*)([-*+])\s+\[([ xX])\]\s?(.*)$/.exec(line.text);
+  if (!match) return false;
+  if ((match[4] ?? '').trim() === '') {
+    view.dispatch({ changes: { from: line.from, to: line.to, insert: '' }, selection: { anchor: line.from } });
+    return true;
+  }
+  const insert = nextTaskLine(match[1] ?? '', match[2] ?? '-');
+  view.dispatch({
+    changes: { from: selection.head, insert },
+    selection: { anchor: selection.head + insert.length },
+    scrollIntoView: true,
+  });
+  return true;
+};
+
 export interface CodeEditorProps {
   /** Changes when the reader zooms; the caret stays in view. */
   textZoom?: number;
@@ -157,6 +540,8 @@ export interface CodeEditorProps {
   resolveAttachment?: (attachmentId: string) => string | null;
   /** Bumped by the app when a stored image's URL becomes available. */
   mediaVersion?: number;
+  /** Title of the button that shows a drawn table as its markdown source. */
+  tableSourceLabel?: string;
   ref?: Ref<CodeEditorHandle>;
 }
 
@@ -192,6 +577,28 @@ const themeFor = (dark: boolean) =>
   );
 
 /**
+ * Steps the caret out of the table it is sitting at the end of, so the block
+ * draws itself. Only a caret parked on the last character of a table with a
+ * body row moves: mid-row typing is left alone.
+ */
+function leaveTable(view: EditorView) {
+  const selection = view.state.selection.main;
+  if (!selection.empty) return;
+  const text = view.state.doc.toString();
+  const block = tableBlockAt(text, selection.head);
+  if (!block || selection.head !== block.end || block.rows.length < 2) return;
+  if (text.slice(block.end).startsWith('\n')) {
+    view.dispatch({ selection: { anchor: block.end + 1 }, scrollIntoView: true });
+    return;
+  }
+  view.dispatch({
+    changes: { from: block.end, insert: '\n' },
+    selection: { anchor: block.end + 1 },
+    scrollIntoView: true,
+  });
+}
+
+/**
  * CodeMirror 6 host for plain and code documents. Controlled from React:
  * the value flows in, edits flow out, and the cursor and scroll position are
  * reported so the tab engine can restore them.
@@ -202,9 +609,12 @@ export function CodeEditor(props: CodeEditorProps) {
   const onChangeRef = useRef(props.onChange);
   const onCursorRef = useRef(props.onCursorChange);
   const resolveRef = useRef(props.resolveAttachment);
+  const tableLabelRef = useRef(props.tableSourceLabel ?? 'Edit table source');
+  const settleTimer = useRef<number | null>(null);
   onChangeRef.current = props.onChange;
   onCursorRef.current = props.onCursorChange;
   resolveRef.current = props.resolveAttachment;
+  tableLabelRef.current = props.tableSourceLabel ?? 'Edit table source';
 
   const themeCompartment = useRef(new Compartment());
   const wrapCompartment = useRef(new Compartment());
@@ -239,6 +649,8 @@ export function CodeEditor(props: CodeEditorProps) {
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         highlightSelectionMatches(),
         imagePreview(() => resolveRef.current),
+        tablePreview(() => tableLabelRef.current),
+        taskPreview(),
         EditorView.domEventHandlers({
           // Right-clicking a spot acts on that spot: the app's menu asks the
           // editor what is under the caret, so the caret moves there first.
@@ -248,7 +660,14 @@ export function CodeEditor(props: CodeEditorProps) {
             return false;
           },
         }),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap, indentWithTab]),
+        keymap.of([
+          { key: 'Enter', run: continueTaskList },
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+          ...foldKeymap,
+          indentWithTab,
+        ]),
         wrapCompartment.current.of(initial.current.wordWrap ? EditorView.lineWrapping : []),
         themeCompartment.current.of(themeFor(initial.current.dark)),
         dirCompartment.current.of(
@@ -260,6 +679,20 @@ export function CodeEditor(props: CodeEditorProps) {
         ),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+          if (update.docChanged) {
+            const pasted = update.transactions.some((tr) => tr.isUserEvent('input.paste'));
+            const typed = update.transactions.some((tr) => tr.isUserEvent('input.type'));
+            // A table that arrives in one go is a table already: the caret
+            // steps past it so it draws itself instead of showing its pipes.
+            if (pasted) window.setTimeout(() => leaveTable(update.view), 0);
+            else if (typed) {
+              if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+              settleTimer.current = window.setTimeout(() => {
+                settleTimer.current = null;
+                leaveTable(update.view);
+              }, SETTLE_MS);
+            }
+          }
           if (update.docChanged || update.selectionSet) {
             const selection = update.state.selection.main;
             onCursorRef.current?.({
@@ -283,6 +716,8 @@ export function CodeEditor(props: CodeEditorProps) {
     }
     view.focus();
     return () => {
+      if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+      settleTimer.current = null;
       view.destroy();
       viewRef.current = null;
     };
@@ -341,6 +776,12 @@ export function CodeEditor(props: CodeEditorProps) {
     if (!view) return;
     view.dispatch({ effects: refreshImages.of(null) });
   }, [props.mediaVersion]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: refreshTables.of(null) });
+  }, [props.tableSourceLabel]);
 
   // A text-size change reflows every line; keep the caret where the person left it.
   useEffect(() => {

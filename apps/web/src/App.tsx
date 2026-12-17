@@ -1294,6 +1294,10 @@ export function App({ store, platform, windowControls }: AppProps) {
         run: () => runTableAction(action),
       });
     }
+    // A checklist is one press away: the box, then the item, on the caret's line.
+    r.register({ id: 'editor.checklist', scope: 'editor', titleKey: 'action.insertChecklist',
+      enabled: () => tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.editorType !== 'rich',
+      run: () => { codeEditorRef.current?.insertBlock('- [ ] ', 6); } });
     r.register({ id: 'editor.undo', scope: 'editor', titleKey: 'action.undo', enabled: () => true,
       run: () => { document.execCommand('undo'); } });
     r.register({ id: 'editor.redo', scope: 'editor', titleKey: 'action.redo', enabled: () => true,
@@ -2495,6 +2499,7 @@ export function App({ store, platform, windowControls }: AppProps) {
             ref={codeEditorRef}
             resolveAttachment={resolveAttachment}
             mediaVersion={editorKey}
+            tableSourceLabel={t('table.editSource')}
             value={text}
             onChange={(value) => {
               textRef.current = value;

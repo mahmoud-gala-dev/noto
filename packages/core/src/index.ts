@@ -12,4 +12,5 @@ export * from './shortcuts.js';
 export * from './markdown.js';
 export * from './media.js';
 export * from './tables.js';
+export * from './tasks.js';
 export * from './hash.js';

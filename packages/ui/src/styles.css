@@ -2078,6 +2078,111 @@ body {
   margin-block: 4px;
 }
 
+/* A table drawn in the code view: the same borders and header tint as the rich
+   view, with a field in every cell. The source button appears on hover, so the
+   markdown is always one press away without adding a permanent row of chrome. */
+/* A checklist item drawn in the code view: a real box with the text beside it.
+   The row keeps the editor's own line height so a list still reads as a list. */
+.noto-code-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 1px 10px;
+  min-height: calc(1em * var(--noto-doc-line, 1.7));
+}
+
+.noto-code-task-box {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  margin-block-start: 0.33em;
+  accent-color: var(--noto-accent);
+  cursor: pointer;
+}
+
+.noto-code-task-text {
+  flex: 1 1 auto;
+  cursor: text;
+  white-space: pre-wrap;
+}
+
+.noto-code-task[data-checked='1'] .noto-code-task-text {
+  color: var(--noto-text-dim);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.noto-code-table {
+  position: relative;
+  padding: 6px 10px;
+}
+
+.noto-code-table table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin-block: 2px;
+}
+
+.noto-code-table th,
+.noto-code-table td {
+  border: 1px solid var(--noto-border);
+  padding: 0;
+  vertical-align: top;
+  min-width: 2.5em;
+}
+
+.noto-code-table th {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.noto-code-cell {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 10px;
+  min-height: 2.1em;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: var(--noto-doc-font, var(--noto-mono));
+}
+
+.noto-code-table th .noto-code-cell {
+  font-weight: 600;
+}
+
+.noto-code-cell:focus {
+  background: color-mix(in srgb, var(--noto-accent) 16%, transparent);
+}
+
+.noto-code-table-source {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--noto-border);
+  border-radius: 5px;
+  background: var(--noto-bg);
+  color: var(--noto-text-dim);
+  font-family: var(--noto-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.noto-code-table:hover .noto-code-table-source,
+.noto-code-table-source:focus-visible {
+  opacity: 1;
+}
+
 .noto-table-dialog {
   display: grid;
   gap: 12px;

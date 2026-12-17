@@ -246,3 +246,104 @@ function removeBlock(text: string, table: MarkdownTable): string {
   if (after === '') return before;
   return `${before}\n${after}`;
 }
+
+/**
+ * A whole table block in the text, for the live preview in the plain editor.
+ *
+ * `findTableAt` answers "which table is the caret in" for a table action. This
+ * answers "where are the tables", which is what a preview needs: the range it
+ * covers, the rows it shows and where each row's line starts.
+ */
+export interface TableBlock {
+  /** Offset of the first character of the header row. */
+  start: number;
+  /** Offset just past the last character of the last row, before any newline. */
+  end: number;
+  /** Content rows: the header first, then the body. The divider is not a row. */
+  rows: string[][];
+  /** The document offsets of each content line, in the same order as `rows`. */
+  lines: { start: number; end: number }[];
+}
+
+/** Whether a table block covers `position`, ends included. */
+export function isInsideTableBlock(block: TableBlock, position: number): boolean {
+  return position >= block.start && position <= block.end;
+}
+
+/**
+ * Every table in the text, in document order. A fenced code block is skipped:
+ * a table inside a fence is code the person wrote on purpose, not a table.
+ */
+export function findTableBlocks(text: string): TableBlock[] {
+  const lines = linesOf(text);
+  const blocks: TableBlock[] = [];
+  let index = 0;
+  let fenced = false;
+
+  while (index < lines.length) {
+    const line = lines[index] as Line;
+    if (/^\s*(```|~~~)/.test(line.text)) {
+      fenced = !fenced;
+      index += 1;
+      continue;
+    }
+    const divider = lines[index + 1] as Line | undefined;
+    if (
+      !fenced &&
+      line.text.includes('|') &&
+      divider !== undefined &&
+      isTableDivider(divider.text) &&
+      !isTableDivider(line.text)
+    ) {
+      const rows = [splitTableRow(line.text)];
+      const rowLines = [{ start: line.start, end: line.end }];
+      let cursor = index + 2;
+      while (cursor < lines.length) {
+        const row = lines[cursor] as Line;
+        if (!row.text.includes('|')) break;
+        rows.push(splitTableRow(row.text));
+        rowLines.push({ start: row.start, end: row.end });
+        cursor += 1;
+      }
+      const last = rowLines[rowLines.length - 1] as { start: number; end: number };
+      blocks.push({ start: line.start, end: last.end, rows, lines: rowLines });
+      index = cursor;
+      continue;
+    }
+    index += 1;
+  }
+
+  return blocks;
+}
+
+/** The table block the position is inside, or null. */
+export function tableBlockAt(text: string, position: number): TableBlock | null {
+  const point = Math.max(0, Math.min(position, text.length));
+  return findTableBlocks(text).find((block) => isInsideTableBlock(block, point)) ?? null;
+}
+
+/**
+ * The table with one cell's text replaced. The block is rebuilt at the same
+ * place, with every row the same width, so a cell edited in the preview leaves
+ * a table the rich view reads the same way.
+ */
+export function setTableCell(
+  text: string,
+  block: TableBlock,
+  row: number,
+  column: number,
+  value: string,
+): string {
+  const width = Math.max(1, ...block.rows.map((cells) => cells.length));
+  const rows = block.rows.map((cells, rowIndex) =>
+    Array.from({ length: width }, (_unused, columnIndex) =>
+      rowIndex === row && columnIndex === column ? value : (cells[columnIndex] ?? ''),
+    ),
+  );
+  return `${text.slice(0, block.start)}${formatTable(rows)}${text.slice(block.end)}`;
+}
+
+/** The table rebuilt from rows a preview edited, for one change of the block. */
+export function tableBlockText(rows: readonly string[][]): string {
+  return formatTable(rows);
+}
