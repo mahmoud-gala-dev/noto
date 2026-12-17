@@ -20,3 +20,4 @@ export * from './outline.js';
 export * from './snippets.js';
 export * from './prompts.js';
 export * from './projects.js';
+export * from './cleanup.js';

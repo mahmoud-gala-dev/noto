@@ -45,6 +45,7 @@ import {
   parseSnippets,
   filterPrompts,
   PROJECTS_KEY,
+  cleanMarkdown,
   elementFontsFromJson,
   elementFontsToJson,
   elementFontStyle,
@@ -340,6 +341,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const openPromptsRef = useRef<() => Promise<void>>(async () => undefined);
   const startTodayRef = useRef<() => Promise<void>>(async () => undefined);
   const buildReportRef = useRef<() => Promise<void>>(async () => undefined);
+  const cleanNoteRef = useRef<() => void>(() => undefined);
   const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -2547,6 +2549,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:export', label: t('action.exportAll'), hint: t('palette.commandHint'), run: () => void exportArchive() },
       { id: 'cmd:backup', label: t('backup.choose'), hint: t('palette.commandHint'), run: () => void chooseBackupFolder() },
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
+      { id: 'cmd:clean', label: t('action.cleanMarkdown'), hint: t('palette.commandHint'), run: () => cleanNoteRef.current() },
       { id: 'cmd:project', label: t('action.setProject'), hint: t('palette.commandHint'), run: () => setProjectDialog({ value: projectOf(projects, docRef.current?.id ?? '') }) },
       { id: 'cmd:today', label: t('action.todayTemplate'), hint: t('palette.commandHint'), run: () => void startTodayRef.current() },
       { id: 'cmd:report', label: t('action.achievementReport'), hint: t('palette.commandHint'), run: () => void buildReportRef.current() },
@@ -2674,6 +2677,24 @@ export function App({ store, platform, windowControls }: AppProps) {
     );
   }, [t]);
 
+  /** Rewrites the note's markdown into what a person would have typed. */
+  const cleanNote = useCallback(() => {
+    const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+    if (!tab) return;
+    if (tab.editorType === 'rich') {
+      setNotice(t('cleanup.codeOnly'));
+      return;
+    }
+    const result = cleanMarkdown(textRef.current);
+    if (result.changes.length === 0) {
+      setNotice(t('cleanup.nothing'));
+      return;
+    }
+    const caret = cursorRef.current?.head ?? result.text.length;
+    codeEditorRef.current?.applyText(result.text, Math.min(caret, result.text.length));
+    setNotice(t('cleanup.done', { count: result.changes.length }));
+  }, [t]);
+
   /** Puts a project on the note that is open, and remembers it for the report. */
   const saveProject = useCallback(
     async (value: string) => {
@@ -2728,6 +2749,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   }, [addDocument, dateLabel, projects, store, t]);
 
   startTodayRef.current = startToday;
+  cleanNoteRef.current = cleanNote;
   buildReportRef.current = buildReport;
 
   const pickPaletteItem = useCallback((item: PaletteItem) => {
@@ -2818,6 +2840,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('action.attachments'),
             disabled: !activeTab,
             onSelect: () => setAttachmentsOpen(true),
+          },
+          {
+            id: 'clean-markdown',
+            label: t('action.cleanMarkdown'),
+            disabled: !activeTab,
+            onSelect: () => cleanNote(),
           },
           {
             id: 'project-tag',
