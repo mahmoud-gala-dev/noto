@@ -1,11 +1,11 @@
-const CACHE = 'noto-2a770f5a5360';
+const CACHE = 'noto-b63c6685efe5';
 const PRECACHE = [
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-192.png",
   "./icon-512.png",
-  "./assets/index-0nDgjKTo.js",
+  "./assets/index-BigeRb4W.js",
   "./assets/amiri-400-arabic-D0NIBXga.woff2",
   "./assets/amiri-400-latin-Czk41Rjn.woff2",
   "./assets/amiri-700-arabic-D8FrblyB.woff2",
@@ -14,7 +14,7 @@ const PRECACHE = [
   "./assets/cairo-400-latin-Dh7otpdh.woff2",
   "./assets/cairo-700-arabic-D3nDedWX.woff2",
   "./assets/cairo-700-latin-C3GYtKbV.woff2",
-  "./assets/index-BVBtZBCw.css",
+  "./assets/index-k-ou7u-t.css",
   "./assets/inter-400-latin-C38fXH4l.woff2",
   "./assets/inter-700-latin-Yt3aPRUw.woff2",
   "./assets/jetbrains-mono-400-latin-V6pRDFza.woff2",
