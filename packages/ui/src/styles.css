@@ -3096,3 +3096,69 @@ body {
 .noto-search-chip-remove:hover {
   background: var(--noto-hover);
 }
+
+/* --------------------------------------------------------------- timeline --- */
+.noto-timeline-today {
+  width: 100%;
+  margin-block-end: 10px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.noto-timeline-list {
+  margin: 0;
+  padding: 0 0 0 2px;
+  list-style: none;
+  border-inline-start: 2px solid var(--noto-border);
+}
+
+.noto-timeline-row {
+  position: relative;
+  margin: 0 0 6px;
+  padding-inline-start: 10px;
+}
+
+.noto-timeline-row::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -6px;
+  inset-block-start: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--noto-border);
+}
+
+.noto-timeline-row[data-today='1']::before {
+  background: var(--noto-accent);
+}
+
+.noto-timeline-day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--noto-text);
+  font: inherit;
+  text-align: start;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.noto-timeline-day:hover {
+  background: var(--noto-hover);
+}
+
+.noto-timeline-date {
+  font-size: 11px;
+  color: var(--noto-text-dim);
+}
+
+.noto-timeline-title {
+  font-size: 13px;
+}

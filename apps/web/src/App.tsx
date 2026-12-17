@@ -48,6 +48,11 @@ import {
   cleanMarkdown,
   SAVED_SEARCHES_KEY,
   kanbanCards,
+  dailyDate,
+  dailyStarter,
+  isDay,
+  sortDaily,
+  type DailyNote,
   setCardState,
   type KanbanCard,
   type TaskState,
@@ -137,6 +142,7 @@ import {
   SnippetsPanel,
   PromptsPanel,
   KanbanPanel,
+  TimelinePanel,
   type PaletteItem,
   type SearchRow,
   ContextMenuHost,
@@ -336,6 +342,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [kanbanOpen, setKanbanOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [dailyList, setDailyList] = useState<DailyNote[]>([]);
   const [snippetQuery, setSnippetQuery] = useState('');
   const [snippetList, setSnippetList] = useState<Snippet[]>([]);
   const [promptsOpen, setPromptsOpen] = useState(false);
@@ -351,6 +359,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const buildReportRef = useRef<() => Promise<void>>(async () => undefined);
   const cleanNoteRef = useRef<() => void>(() => undefined);
   const openKanbanRef = useRef<() => void>(() => undefined);
+  const openTodayNoteRef = useRef<() => Promise<void>>(async () => undefined);
+  const openTimelineRef = useRef<() => Promise<void>>(async () => undefined);
   const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -2587,6 +2597,8 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:export', label: t('action.exportAll'), hint: t('palette.commandHint'), run: () => void exportArchive() },
       { id: 'cmd:backup', label: t('backup.choose'), hint: t('palette.commandHint'), run: () => void chooseBackupFolder() },
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
+      { id: 'cmd:today-note', label: t('action.todayNote'), hint: t('palette.commandHint'), run: () => void openTodayNoteRef.current() },
+      { id: 'cmd:timeline', label: t('timeline.title'), hint: t('palette.commandHint'), run: () => void openTimelineRef.current() },
       { id: 'cmd:kanban', label: t('kanban.title'), hint: t('palette.commandHint'), run: () => openKanbanRef.current() },
       { id: 'cmd:clean', label: t('action.cleanMarkdown'), hint: t('palette.commandHint'), run: () => cleanNoteRef.current() },
       { id: 'cmd:project', label: t('action.setProject'), hint: t('palette.commandHint'), run: () => setProjectDialog({ value: projectOf(projects, docRef.current?.id ?? '') }) },
@@ -2809,6 +2821,68 @@ export function App({ store, platform, windowControls }: AppProps) {
     setNotice(t('report.created', { count: report.total }));
   }, [addDocument, dateLabel, projects, store, t]);
 
+  /** The folder the days live in, made the first time it is needed. */
+  const daysFolder = useCallback(async (): Promise<Folder | null> => {
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return null;
+    const name = t('timeline.folder');
+    const folders = await store.listFolders(workspaceId).catch(() => [] as Folder[]);
+    const found = folders.find((folder) => folder.name === name);
+    if (found) return found;
+    return store.createFolder({ workspaceId, name, parentId: null }).catch(() => null);
+  }, [store, t]);
+
+  /** Reads the days folder: one note per day, newest first. */
+  const readDays = useCallback(async (): Promise<DailyNote[]> => {
+    const workspaceId = workspaceRef.current;
+    const folder = await daysFolder();
+    if (!workspaceId || !folder) return [];
+    const docs = await store.listDocuments(workspaceId);
+    const days: DailyNote[] = [];
+    for (const doc of docs) {
+      if (doc.folderId !== folder.id) continue;
+      const record = await store.getDocument(doc.id).catch(() => null);
+      if (!record) continue;
+      const live = doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '';
+      days.push({ id: doc.id, title: record.title, text: live, date: dailyDate(live), createdAt: doc.createdAt });
+    }
+    return sortDaily(days);
+  }, [daysFolder, store]);
+
+  const todayIso = useMemo(() => {
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }, []);
+
+  /** Today's note: the one that already exists, or a new day started properly. */
+  const openTodayNote = useCallback(async () => {
+    const folder = await daysFolder();
+    if (!folder) return;
+    const days = await readDays();
+    const existing = days.find((day) => isDay(day, todayIso));
+    if (existing) {
+      setTimelineOpen(false);
+      await openDocumentByIdRef.current?.(existing.id);
+      return;
+    }
+    const previous = days[0] ?? null;
+    const title = `${t('today.title')} — ${dateLabel}`;
+    setTimelineOpen(false);
+    await addDocument({
+      title,
+      folderId: folder.id,
+      text: dailyStarter(todayIso, previous ? { title: previous.title, date: previous.date ?? todayIso } : null),
+    });
+  }, [addDocument, dateLabel, daysFolder, readDays, t, todayIso]);
+  openTodayNoteRef.current = openTodayNote;
+
+  const openTimeline = useCallback(async () => {
+    setTimelineOpen(true);
+    setDailyList(await readDays());
+  }, [readDays]);
+  openTimelineRef.current = openTimeline;
+
   startTodayRef.current = startToday;
   cleanNoteRef.current = cleanNote;
   buildReportRef.current = buildReport;
@@ -2901,6 +2975,16 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('action.attachments'),
             disabled: !activeTab,
             onSelect: () => setAttachmentsOpen(true),
+          },
+          {
+            id: 'today-note',
+            label: t('action.todayNote'),
+            onSelect: () => void openTodayNote(),
+          },
+          {
+            id: 'timeline',
+            label: t('timeline.title'),
+            onSelect: () => void openTimeline(),
           },
           {
             id: 'kanban',
@@ -3469,7 +3553,19 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       attachmentsPanel={
-        kanbanOpen ? (
+        timelineOpen ? (
+          <TimelinePanel
+            t={t}
+            days={dailyList}
+            today={todayIso}
+            onOpen={(note) => {
+              setTimelineOpen(false);
+              void openDocumentByIdRef.current?.(note.id);
+            }}
+            onOpenToday={() => void openTodayNote()}
+            onClose={() => setTimelineOpen(false)}
+          />
+        ) : kanbanOpen ? (
           <KanbanPanel
             t={t}
             cards={kanbanCardList}
