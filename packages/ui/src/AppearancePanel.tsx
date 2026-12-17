@@ -2,7 +2,10 @@ import type { Locale, Translator } from '@noto/i18n';
 import {
   BACKGROUND_PRESETS,
   FONT_GROUPS,
+  HEADING_LEVELS,
   fontStack,
+  type ElementFonts,
+  type HeadingLevel,
   type Background,
   type BackgroundPreset,
   type Typography,
@@ -17,6 +20,9 @@ export interface AppearancePanelProps {
   contrast: { ratio: number; requestedColorRejected: boolean };
   onChangeBackground: (background: Background) => void;
   onChangeTypography: (patch: TypographyLayer) => void;
+  /** The face of one element: the paragraph, or a heading level. */
+  elementFonts: ElementFonts;
+  onChangeElementFont: (element: 'paragraph' | HeadingLevel, family: string | null) => void;
   onReset: () => void;
   onClose: () => void;
 }
@@ -177,6 +183,24 @@ export function AppearancePanel(props: AppearancePanelProps) {
             value={typography.codeFontFamily}
             onChange={(family) => props.onChangeTypography({ codeFontFamily: family })}
           />
+
+          <h4 className="noto-appearance-subhead">{t('appearance.elementFonts')}</h4>
+          <p className="noto-appearance-hint">{t('appearance.elementFontsHint')}</p>
+          <FontSelect
+            t={t}
+            label={t('appearance.paragraphFont')}
+            value={props.elementFonts.paragraph}
+            onChange={(family) => props.onChangeElementFont('paragraph', family)}
+          />
+          {HEADING_LEVELS.map((level) => (
+            <FontSelect
+              key={level}
+              t={t}
+              label={t('appearance.headingLevelFont', { level: level.slice(1) })}
+              value={props.elementFonts.headings[level]}
+              onChange={(family) => props.onChangeElementFont(level, family)}
+            />
+          ))}
 
           <label className="noto-appearance-row">
             <span>{t('appearance.size')}</span>

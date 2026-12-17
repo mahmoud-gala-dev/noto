@@ -2881,3 +2881,93 @@ body {
   font-size: 12.5px;
   cursor: pointer;
 }
+
+/* ------------------------------------------------- per-element document faces ---
+   The paragraph and each heading level take their own face when one was
+   chosen, and fall back to the document's face when none was. */
+.noto-editor-surface .noto-rich-content p,
+.noto-editor-surface .noto-rich-content li,
+.noto-editor-surface .noto-rich-content blockquote,
+.noto-editor-surface .noto-rich-content td,
+.noto-editor-surface .noto-rich-content th,
+.noto-editor-surface .noto-rich-content p:has(> strong) {
+  font-family: var(--noto-font-p, inherit);
+}
+
+.noto-editor-surface .noto-rich-content h1 {
+  font-family: var(--noto-font-h1, var(--noto-heading-font, inherit));
+}
+
+.noto-editor-surface .noto-rich-content h2 {
+  font-family: var(--noto-font-h2, var(--noto-heading-font, inherit));
+}
+
+.noto-editor-surface .noto-rich-content h3 {
+  font-family: var(--noto-font-h3, var(--noto-heading-font, inherit));
+}
+
+.noto-editor-surface .noto-rich-content h4 {
+  font-family: var(--noto-font-h4, var(--noto-heading-font, inherit));
+}
+
+.noto-editor-surface .noto-rich-content h5 {
+  font-family: var(--noto-font-h5, var(--noto-heading-font, inherit));
+}
+
+.noto-editor-surface .noto-rich-content h6 {
+  font-family: var(--noto-font-h6, var(--noto-heading-font, inherit));
+}
+
+/* The code view draws markdown lines, so the level rides on a line class. */
+.noto-editor-surface .cm-line.noto-md-h1 {
+  font-family: var(--noto-font-h1, var(--noto-heading-font, inherit));
+  font-size: 1.5em;
+  font-weight: 700;
+}
+
+.noto-editor-surface .cm-line.noto-md-h2 {
+  font-family: var(--noto-font-h2, var(--noto-heading-font, inherit));
+  font-size: 1.3em;
+  font-weight: 700;
+}
+
+.noto-editor-surface .cm-line.noto-md-h3 {
+  font-family: var(--noto-font-h3, var(--noto-heading-font, inherit));
+  font-size: 1.16em;
+  font-weight: 600;
+}
+
+.noto-editor-surface .cm-line.noto-md-h4 {
+  font-family: var(--noto-font-h4, var(--noto-heading-font, inherit));
+  font-size: 1.06em;
+  font-weight: 600;
+}
+
+.noto-editor-surface .cm-line.noto-md-h5 {
+  font-family: var(--noto-font-h5, var(--noto-heading-font, inherit));
+  font-weight: 600;
+}
+
+.noto-editor-surface .cm-line.noto-md-h6 {
+  font-family: var(--noto-font-h6, var(--noto-heading-font, inherit));
+  font-weight: 600;
+}
+
+.noto-appearance-subhead {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--noto-text);
+}
+
+.noto-appearance-hint {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--noto-text-dim);
+}
+
+/* The paragraph face reaches the code view too, when one was chosen. */
+.noto-editor-surface .cm-scroller {
+  font-family: var(--noto-font-p, var(--noto-code-font, var(--noto-doc-font, var(--noto-mono))));
+}

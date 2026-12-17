@@ -34,8 +34,10 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  ViewPlugin,
   WidgetType,
   type DecorationSet,
+  type ViewUpdate,
 } from '@codemirror/view';
 
 export interface EditorSelection {
@@ -183,6 +185,40 @@ const refreshImages = StateEffect.define<null>();
  * from a state field, not a view plugin, so this is recomputed from the
  * document and the selection whenever either changes.
  */
+/**
+ * A class on every heading line, so each level can carry its own face without
+ * the editor having to know which fonts exist.
+ */
+function headingLines(view: EditorView): DecorationSet {
+  const ranges = [];
+  for (const { from, to } of view.visibleRanges) {
+    let position = from;
+    while (position <= to) {
+      const line = view.state.doc.lineAt(position);
+      const match = /^\s{0,3}(#{1,6})\s+\S/.exec(line.text);
+      if (match) {
+        ranges.push(Decoration.line({ class: `noto-md-h${match[1].length}` }).range(line.from));
+      }
+      if (line.to >= to) break;
+      position = line.to + 1;
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+const headingLinePlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = headingLines(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) this.decorations = headingLines(update.view);
+    }
+  },
+  { decorations: (value) => value.decorations },
+);
+
 function imageDecorations(
   state: EditorState,
   lookup: ((id: string) => string | null) | undefined,
@@ -754,6 +790,7 @@ export function CodeEditor(props: CodeEditorProps) {
       doc: initial.current.value,
       extensions: [
         lineNumbers(),
+        headingLinePlugin,
         highlightActiveLineGutter(),
         highlightActiveLine(),
         history(),

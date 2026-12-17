@@ -6,6 +6,10 @@ import {
   backgroundSurface,
   fontStack,
   mixHex,
+  elementFontStyle,
+  elementFontsFromJson,
+  elementFontsToJson,
+  emptyElementFonts,
   resolveDocumentAppearance,
   storedToAppearance,
 } from '@noto/core';
@@ -113,5 +117,47 @@ describe('document appearance', () => {
     const stored = appearanceToStored(resolveDocumentAppearance({}));
     expect(stored.backgroundJson).toBeNull();
     expect(stored.fontFamily).toBeNull();
+  });
+});
+
+describe('the per-element faces', () => {
+  it('reads nothing from an empty document', () => {
+    const fonts = elementFontsFromJson(null);
+    expect(fonts.paragraph).toBeNull();
+    expect(fonts.headings.h1).toBeNull();
+  });
+
+  it('keeps a paragraph face and each heading level on its own', () => {
+    const json = JSON.stringify({ paragraphFontFamily: 'Caveat', headingFonts: { h1: 'Aref Ruqaa', h3: 'Patrick Hand' } });
+    const fonts = elementFontsFromJson(json);
+    expect([fonts.paragraph, fonts.headings.h1, fonts.headings.h2, fonts.headings.h3]).toEqual([
+      'Caveat',
+      'Aref Ruqaa',
+      null,
+      'Patrick Hand',
+    ]);
+  });
+
+  it('refuses a face that is not in the list', () => {
+    const fonts = elementFontsFromJson(JSON.stringify({ paragraphFontFamily: 'Comic Sans', headingFonts: { h2: 'x; color: red' } }));
+    expect([fonts.paragraph, fonts.headings.h2]).toEqual([null, null]);
+  });
+
+  it('writes the faces back without losing what the JSON already held', () => {
+    const fonts = emptyElementFonts();
+    fonts.paragraph = 'Lateef';
+    fonts.headings.h2 = 'Amiri';
+    const json = elementFontsToJson(fonts, JSON.stringify({ headingFontFamily: 'Caveat' }));
+    const parsed = JSON.parse(json);
+    expect(parsed.headingFontFamily).toBe('Caveat');
+    expect(parsed.paragraphFontFamily).toBe('Lateef');
+    expect(parsed.headingFonts.h2).toBe('Amiri');
+  });
+
+  it('turns only the chosen faces into variables', () => {
+    const fonts = emptyElementFonts();
+    fonts.headings.h1 = 'Caveat';
+    const style = elementFontStyle(fonts);
+    expect(Object.keys(style)).toEqual(['--noto-font-h1']);
   });
 });

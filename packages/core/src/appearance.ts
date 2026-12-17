@@ -12,7 +12,7 @@
 import { BACKGROUND_PRESETS, backgroundToStyle, type Background } from './background.js';
 import { BackgroundSchema } from './background.js';
 import { HEX_COLOR, contrastRatio, readableTextColor, relativeLuminance, type HexColor } from './contrast.js';
-import { FONT_FAMILIES, resolveTypography, typographyToStyle, type Typography, type TypographyLayer } from './typography.js';
+import { FONT_FAMILIES, fontStack, resolveTypography, typographyToStyle, type Typography, type TypographyLayer } from './typography.js';
 export { FONT_FAMILIES, FONT_GROUPS, fontStack, type FontFamily } from './typography.js';
 
 /** Heading and code faces have no column of their own; they travel in the
@@ -24,6 +24,76 @@ export interface FontExtras {
 
 const isFamily = (value: unknown): value is string =>
   typeof value === 'string' && (FONT_FAMILIES as readonly string[]).includes(value);
+
+/** The faces that belong to one element rather than to the whole document:
+ *  the paragraph, and each heading level on its own. */
+export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+export const HEADING_LEVELS: readonly HeadingLevel[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+export interface ElementFonts {
+  paragraph: string | null;
+  headings: Record<HeadingLevel, string | null>;
+}
+
+export function emptyElementFonts(): ElementFonts {
+  return {
+    paragraph: null,
+    headings: { h1: null, h2: null, h3: null, h4: null, h5: null, h6: null },
+  };
+}
+
+/** The per-element faces travel in the document preferences JSON, like the
+ *  heading and code faces, and a name outside the allowlist reads as unset. */
+export function elementFontsFromJson(customJson: string | null | undefined): ElementFonts {
+  const fonts = emptyElementFonts();
+  if (!customJson) return fonts;
+  try {
+    const parsed = JSON.parse(customJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return fonts;
+    if (isFamily(parsed.paragraphFontFamily)) fonts.paragraph = parsed.paragraphFontFamily;
+    const headings = parsed.headingFonts;
+    if (headings && typeof headings === 'object') {
+      for (const level of HEADING_LEVELS) {
+        const value = (headings as Record<string, unknown>)[level];
+        if (isFamily(value)) fonts.headings[level] = value;
+      }
+    }
+    return fonts;
+  } catch {
+    return fonts;
+  }
+}
+
+/** Writes the per-element faces back into the JSON, keeping everything else. */
+export function elementFontsToJson(fonts: ElementFonts, existing: string | null | undefined): string {
+  let base: Record<string, unknown> = {};
+  if (existing) {
+    try {
+      const parsed: unknown = JSON.parse(existing);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        base = parsed as Record<string, unknown>;
+      }
+    } catch {
+      base = {};
+    }
+  }
+  base.paragraphFontFamily = fonts.paragraph;
+  const headings: Record<string, string | null> = {};
+  for (const level of HEADING_LEVELS) headings[level] = fonts.headings[level];
+  base.headingFonts = headings;
+  return JSON.stringify(base);
+}
+
+/** The CSS variables one element's face becomes, ready for the editor surface. */
+export function elementFontStyle(fonts: ElementFonts): Record<string, string> {
+  const style: Record<string, string> = {};
+  if (fonts.paragraph) style['--noto-font-p'] = fontStack(fonts.paragraph);
+  for (const level of HEADING_LEVELS) {
+    const family = fonts.headings[level];
+    if (family) style[`--noto-font-${level}`] = fontStack(family);
+  }
+  return style;
+}
 
 export function fontExtrasFromJson(customJson: string | null | undefined): FontExtras {
   const empty: FontExtras = { headingFontFamily: null, codeFontFamily: null };

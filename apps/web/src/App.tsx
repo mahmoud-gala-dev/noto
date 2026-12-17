@@ -45,6 +45,12 @@ import {
   parseSnippets,
   filterPrompts,
   PROJECTS_KEY,
+  elementFontsFromJson,
+  elementFontsToJson,
+  elementFontStyle,
+  emptyElementFonts,
+  type ElementFonts,
+  type HeadingLevel,
   buildAchievementReport,
   projectNames,
   projectOf,
@@ -267,6 +273,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     background: null,
     typography: {},
   });
+  const [elementFonts, setElementFonts] = useState<ElementFonts>(emptyElementFonts);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -3096,6 +3103,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       const stored = storedToAppearance(prefs);
       const customJson = (prefs as { customJson?: string | null } | null)?.customJson ?? null;
       customJsonRef.current = customJson ?? '{}';
+      setElementFonts(elementFontsFromJson(customJson));
       const extras = fontExtrasFromJson(customJson);
       setAppearanceLayer({
         background: stored.background,
@@ -3130,10 +3138,12 @@ export function App({ store, platform, windowControls }: AppProps) {
     if (appearanceStyle.text['--noto-code-font']) {
       style['--noto-code-font'] = appearanceStyle.text['--noto-code-font'];
     }
+    // Each element's own face, when it was given one.
+    Object.assign(style, elementFontStyle(elementFonts));
     style['--noto-doc-color'] = appearanceStyle.textColor;
     if (appearanceStyle.text.textAlign) style.textAlign = appearanceStyle.text.textAlign;
     return style;
-  }, [appearanceStyle, textZoom]);
+  }, [appearanceStyle, elementFonts, textZoom]);
 
   const appearanceTimer = useRef<number | null>(null);
   const saveAppearance = useCallback(
@@ -3158,6 +3168,47 @@ export function App({ store, platform, windowControls }: AppProps) {
           })
           .catch((error: unknown) => console.error('NOTO appearance save failed', error));
       }, 250);
+    },
+    [store],
+  );
+
+  /** Sets one element's face and writes it with the rest of the appearance. */
+  const updateElementFont = useCallback(
+    (element: 'paragraph' | HeadingLevel, family: string | null) => {
+      setElementFonts((current) => {
+        const next: ElementFonts =
+          element === 'paragraph'
+            ? { ...current, paragraph: family }
+            : { ...current, headings: { ...current.headings, [element]: family } };
+        const documentId = activeDocumentIdRef.current;
+        if (documentId) {
+          const customJson = elementFontsToJson(next, customJsonRef.current);
+          customJsonRef.current = customJson;
+          void store
+            .getDocumentPreferences(documentId)
+            .then((prefs) => {
+              const base = prefs ?? {
+                documentId,
+                backgroundJson: null,
+                fontFamily: null,
+                fontSizePx: null,
+                fontWeight: null,
+                fontColor: null,
+                lineHeight: null,
+                letterSpacingPx: null,
+                paragraphSpacingPx: null,
+                textAlign: null,
+                editorTheme: null,
+                wordWrap: null,
+                customJson: null,
+                updatedAt: Date.now(),
+              };
+              return store.setDocumentPreferences({ ...base, documentId, customJson, updatedAt: Date.now() });
+            })
+            .catch((error: unknown) => console.error('NOTO element font save failed', error));
+        }
+        return next;
+      });
     },
     [store],
   );
@@ -3255,6 +3306,8 @@ export function App({ store, platform, windowControls }: AppProps) {
             contrast={{ ratio: appearanceStyle.requestedRatio, requestedColorRejected: appearanceStyle.requestedColorRejected }}
             onChangeBackground={(background) => updateAppearance({ background })}
             onChangeTypography={(typography) => updateAppearance({ typography })}
+            elementFonts={elementFonts}
+            onChangeElementFont={updateElementFont}
             onReset={resetAppearance}
             onClose={() => setAppearanceOpen(false)}
           />
