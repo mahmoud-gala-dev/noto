@@ -17,7 +17,10 @@ function offlineWorker(): { name: string; generateBundle: (options: unknown, bun
       const files = Object.values(bundle)
         .filter((item) => item.type === 'asset' || item.type === 'chunk')
         .map((item) => item.fileName)
-        .filter((name) => !name.endsWith('.map') && name !== 'sw.js');
+        // The PDF reader and the recogniser are large and only needed when a
+        // file is indexed, so they are fetched on demand, not at install.
+        .filter((name) => !name.endsWith('.map') && name !== 'sw.js')
+        .filter((name) => !/tesseract|pdfjs|worker\.min/.test(name));
       const precache = ['./index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', ...files.map((file) => `./${file}`)];
       const version = createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12);
       const worker = `const CACHE = 'noto-${version}';

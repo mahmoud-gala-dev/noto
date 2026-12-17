@@ -11,13 +11,16 @@
   },
   "dependencies": {
     "@noto/core": "workspace:*",
+    "@noto/editor": "workspace:*",
     "@noto/i18n": "workspace:*",
     "@noto/shared-types": "workspace:*",
     "@noto/storage": "workspace:*",
     "@noto/ui": "workspace:*",
+    "pdfjs-dist": "4.8.69",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "@noto/editor": "workspace:*"
+    "tesseract.js": "5.1.1",
+    "tesseract.js-core": "5.1.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.1",

@@ -15,6 +15,8 @@ export type { QuickControlsProps, DirectionChoice, ThemeChoice } from './QuickCo
 export { SyncPanel } from './SyncPanel';
 export { RecoveryBanner } from './RecoveryBanner';
 export { SearchPanel } from './SearchPanel';
+export { FileTextView } from './FileTextView';
+export type { FileTextViewProps } from './FileTextView';
 export type { SearchPanelProps, SearchRow } from './SearchPanel';
 export type { RecoveryBannerProps } from './RecoveryBanner';
 export type { LibraryPanelProps } from './LibraryPanel';

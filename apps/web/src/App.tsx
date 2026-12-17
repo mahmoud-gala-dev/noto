@@ -58,6 +58,7 @@ import {
   type TableAction,
 } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
+import { isIndexableFile, loadFileTextIndex, readFileText, saveFileTextIndex, type FileTextIndex } from './file-index';
 import type {
   Attachment,
   DocumentRecord,
@@ -90,6 +91,7 @@ import {
   RecoveryBanner,
   ConfirmDialog,
   SearchPanel,
+  FileTextView,
   type SearchRow,
   ContextMenuHost,
   type ContextMenuState,
@@ -268,8 +270,16 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCorpus, setSearchCorpus] = useState<{ id: string; title: string; text: string }[]>([]);
+  const [searchFiles, setSearchFiles] = useState<{ id: string; title: string; text: string; noteId: string; noteTitle: string }[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [hitState, setHitState] = useState<{ documentId: string; matches: SearchMatch[]; index: number } | null>(null);
+  // The text read out of uploaded files, and the file whose text is on screen.
+  const [fileText, setFileText] = useState<FileTextIndex>({});
+  const [fileView, setFileView] = useState<{ attachmentId: string; filename: string; noteId: string; noteTitle: string; index: number } | null>(null);
+  const fileTextRef = useRef<FileTextIndex>({});
+  const indexFileRef = useRef<((attachment: { id: string; filename: string; mimeType: string }) => Promise<void>) | null>(null);
+  const indexingRef = useRef<Set<string>>(new Set());
+  fileTextRef.current = fileText;
   const applyEditorSwitchRef = useRef<
     ((tabId: string, next: 'rich' | 'plain', options?: { normalise?: boolean }) => Promise<void>) | null
   >(null);
@@ -729,6 +739,52 @@ export function App({ store, platform, windowControls }: AppProps) {
     setRecovery([]);
   }, [recovery, store]);
 
+  /**
+   * Reads one file's text in the background. The file is already stored and
+   * visible; this only fills the index that search reads, and it says so while
+   * it works instead of holding the upload up.
+   */
+  const indexFile = useCallback(
+    async (attachment: { id: string; filename: string; mimeType: string }) => {
+      if (indexingRef.current.has(attachment.id)) return;
+      const existing = fileTextRef.current[attachment.id];
+      if (existing && (existing.state === 'ready' || existing.state === 'empty' || existing.state === 'failed')) return;
+      if (!isIndexableFile(attachment.mimeType, attachment.filename)) {
+        const entry = await readFileText(store, attachment);
+        setFileText((current) => {
+          const next = { ...current, [attachment.id]: entry };
+          fileTextRef.current = next;
+          void saveFileTextIndex(store, next);
+          return next;
+        });
+        return;
+      }
+      indexingRef.current.add(attachment.id);
+      setFileText((current) => {
+        const next = {
+          ...current,
+          [attachment.id]: { state: 'pending' as const, text: '', kind: null, pages: null, recognised: false, updatedAt: Date.now() },
+        };
+        fileTextRef.current = next;
+        return next;
+      });
+      try {
+        const entry = await readFileText(store, attachment);
+        setFileText((current) => {
+          const next = { ...current, [attachment.id]: entry };
+          fileTextRef.current = next;
+          void saveFileTextIndex(store, next);
+          return next;
+        });
+      } finally {
+        indexingRef.current.delete(attachment.id);
+      }
+    },
+    [store],
+  );
+
+  indexFileRef.current = indexFile;
+
   /** Reads every note's title and text, with the open one as it stands now. */
   const openSearch = useCallback(async () => {
     setSearchOpen(true);
@@ -737,13 +793,34 @@ export function App({ store, platform, windowControls }: AppProps) {
       const workspaceId = workspaceRef.current;
       const docs = workspaceId ? await store.listDocuments(workspaceId) : [];
       const notes: { id: string; title: string; text: string }[] = [];
+      const files: { id: string; title: string; text: string; noteId: string; noteTitle: string }[] = [];
+      const index = { ...fileTextRef.current };
       for (const doc of docs) {
         const record = await store.getDocument(doc.id);
         if (!record) continue;
         const live = doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '';
         notes.push({ id: doc.id, title: record.title, text: live });
+        // A file's text is read once and kept, so this only reads what is new.
+        const list = await store.listAttachments(doc.id).catch(() => [] as Attachment[]);
+        for (const attachment of list) {
+          const entry = index[attachment.id];
+          if (!entry || entry.state === 'failed' || entry.state === 'empty') {
+            void indexFile(attachment);
+            continue;
+          }
+          if (entry.state === 'pending') continue;
+          if (entry.text.length === 0) continue;
+          files.push({
+            id: `file:${attachment.id}`,
+            title: attachment.filename,
+            text: entry.text,
+            noteId: doc.id,
+            noteTitle: record.title,
+          });
+        }
       }
       setSearchCorpus(notes);
+      setSearchFiles(files);
     } catch {
       setSearchCorpus([]);
     } finally {
@@ -822,8 +899,25 @@ export function App({ store, platform, windowControls }: AppProps) {
         });
       });
     }
+    for (const file of searchFiles) {
+      const matches = findMatches(file.text, searchQuery);
+      matches.slice(0, 20).forEach((match, index) => {
+        rows.push({
+          key: `file:${file.id}:${index}`,
+          noteId: file.noteId,
+          title: file.noteTitle,
+          index,
+          total: matches.length,
+          titleMatch: false,
+          snippet: makeSnippet(file.text, match),
+          kind: 'file',
+          file: file.title,
+          fileId: file.id,
+        });
+      });
+    }
     return rows.slice(0, 200);
-  }, [searchResults]);
+  }, [searchFiles, searchQuery, searchResults]);
 
   /** Opens the note a result is in, then puts the caret on that hit. */
   const pickSearchRow = useCallback(
@@ -836,6 +930,16 @@ export function App({ store, platform, windowControls }: AppProps) {
         await applyEditorSwitchRef.current?.(tab.id, 'plain', { normalise: true });
       }
       await openDocumentById(row.noteId);
+      if (row.kind === 'file' && row.fileId) {
+        setFileView({
+          attachmentId: row.fileId.replace(/^file:/, ''),
+          filename: row.file ?? '',
+          noteId: row.noteId,
+          noteTitle: row.title,
+          index: row.index,
+        });
+        return;
+      }
       setHitState({ documentId: row.noteId, matches: result?.matches ?? [], index: row.index });
     },
     [openDocumentById, searchResults],
@@ -845,6 +949,15 @@ export function App({ store, platform, windowControls }: AppProps) {
     if (!activeTabId) return;
     void store.setPreference('activeTabId', activeTabId).catch(() => undefined);
   }, [activeTabId, store]);
+
+  useEffect(() => {
+    void loadFileTextIndex(store)
+      .then((index) => {
+        fileTextRef.current = index;
+        setFileText(index);
+      })
+      .catch(() => undefined);
+  }, [store]);
 
   useEffect(() => {
     if (!hitState) return;
@@ -2302,6 +2415,8 @@ export function App({ store, platform, windowControls }: AppProps) {
       });
       if (sniffed) mediaUrlsRef.current.set(record.id, objectUrlFor(bytes, sniffed));
       setAttachments((current) => [...current, record]);
+      // The file is in the note already; its text is read behind the scenes.
+      void indexFileRef.current?.(record);
       return { id: record.id, filename: record.filename };
     },
     [attachments, objectUrlFor, store, t],
@@ -2604,6 +2719,9 @@ export function App({ store, platform, windowControls }: AppProps) {
             onOpen={(attachment) => void openAttachment(attachment)}
             onDelete={(attachment) => void deleteAttachment(attachment)}
             onAddFiles={() => fileInputRef.current?.click()}
+            textStates={Object.fromEntries(
+              Object.entries(fileText).map(([id, entry]) => [id, entry.state]),
+            )}
             onClose={() => setAttachmentsOpen(false)}
           />
         ) : null
@@ -2810,14 +2928,37 @@ export function App({ store, platform, windowControls }: AppProps) {
         </form>
       </div>
     )}
+    {fileView && (
+      <FileTextView
+        t={t}
+        filename={fileView.filename}
+        noteTitle={fileView.noteTitle}
+        text={fileText[fileView.attachmentId]?.text ?? ''}
+        query={searchQuery}
+        index={fileView.index}
+        onOpenFile={() => {
+          void store
+            .listAttachments(fileView.noteId)
+            .then((list) => {
+              const attachment = list.find((item) => item.id === fileView.attachmentId);
+              if (attachment) void openAttachment(attachment);
+            })
+            .catch(() => undefined);
+        }}
+        onClose={() => setFileView(null)}
+      />
+    )}
     {searchOpen && (
       <SearchPanel
         t={t}
         query={searchQuery}
         onQueryChange={setSearchQuery}
         rows={searchRows}
-        hits={searchResults.reduce((total, result) => total + result.matches.length, 0)}
-        notes={searchResults.length}
+        hits={
+          searchResults.reduce((total, result) => total + result.matches.length, 0) +
+          searchFiles.reduce((total, file) => total + findMatches(file.text, searchQuery).length, 0)
+        }
+        notes={searchResults.length + searchFiles.length}
         busy={searchBusy}
         onPick={(row) => void pickSearchRow(row)}
         onClose={() => setSearchOpen(false)}

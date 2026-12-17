@@ -12,6 +12,12 @@ export interface SearchRow {
   total: number;
   titleMatch: boolean;
   snippet: SearchSnippet | null;
+  /** 'file' when the hit is inside an uploaded file rather than a note. */
+  kind?: 'note' | 'file';
+  /** The file's own name, shown above the note it belongs to. */
+  file?: string;
+  /** The file the hit is in, when it is in one. */
+  fileId?: string;
 }
 
 export interface SearchPanelProps {
@@ -113,7 +119,10 @@ export function SearchPanel(props: SearchPanelProps) {
                 onClick={() => pick(index)}
               >
                 <span className="noto-search-row-head">
-                  <span className="noto-search-note">{row.title || t('doc.untitled')}</span>
+                  <span className="noto-search-note">
+                    {row.kind === 'file' && <span className="noto-search-file-badge">{t('search.inFile')}</span>}
+                    {row.kind === 'file' ? row.file : row.title || t('doc.untitled')}
+                  </span>
                   {row.titleMatch ? (
                     <span className="noto-search-badge">{t('search.inTitle')}</span>
                   ) : (
@@ -122,6 +131,9 @@ export function SearchPanel(props: SearchPanelProps) {
                     </span>
                   )}
                 </span>
+                {row.kind === 'file' && (
+                  <span className="noto-search-file-note">{row.title || t('doc.untitled')}</span>
+                )}
                 {row.snippet && (
                   <span className="noto-search-snippet">
                     {row.snippet.cutStart ? '…' : ''}

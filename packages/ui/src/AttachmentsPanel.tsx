@@ -10,10 +10,21 @@ export interface AttachmentsPanelProps {
   onDelete: (attachment: Attachment) => void;
   onAddFiles: () => void;
   onClose: () => void;
+  /** Where each file's text stands: being read, ready, or nothing to read. */
+  textStates?: Record<string, 'pending' | 'ready' | 'empty' | 'failed'>;
 }
 
 /** The files a document carries. Adding happens in the editor; this lists them. */
-export function AttachmentsPanel({ t, attachments, onInsertImage, onOpen, onDelete, onAddFiles, onClose }: AttachmentsPanelProps) {
+export function AttachmentsPanel({
+  t,
+  attachments,
+  onInsertImage,
+  onOpen,
+  onDelete,
+  onAddFiles,
+  onClose,
+  textStates,
+}: AttachmentsPanelProps) {
   return (
     <aside className="noto-appearance noto-attachments" role="dialog" aria-label={t('attachments.title')}>
       <header className="noto-appearance-head">
@@ -39,6 +50,11 @@ export function AttachmentsPanel({ t, attachments, onInsertImage, onOpen, onDele
                   {attachment.filename}
                 </span>
                 <span className="noto-attachment-size">{formatBytes(attachment.byteSize)}</span>
+                {textStates?.[attachment.id] && (
+                  <span className="noto-attachment-text-state" data-state={textStates[attachment.id]}>
+                    {t(`fileText.${textStates[attachment.id]}`)}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="noto-attachment-action"
