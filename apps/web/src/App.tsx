@@ -44,6 +44,12 @@ import {
   parseOutline,
   parseSnippets,
   filterPrompts,
+  PROJECTS_KEY,
+  buildAchievementReport,
+  projectNames,
+  projectOf,
+  todayTemplate,
+  type ProjectMap,
   filterSnippets,
   snippetLanguages,
   foldForSearch,
@@ -319,10 +325,14 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [promptsOpen, setPromptsOpen] = useState(false);
   const [promptQuery, setPromptQuery] = useState('');
   const [promptList, setPromptList] = useState<PromptNote[]>([]);
+  const [projects, setProjects] = useState<ProjectMap>({});
+  const [projectDialog, setProjectDialog] = useState<{ value: string } | null>(null);
   const [backupHidden, setBackupHidden] = useState(false);
   const openPaletteRef = useRef<() => void>(() => undefined);
   const openSnippetsRef = useRef<() => Promise<void>>(async () => undefined);
   const openPromptsRef = useRef<() => Promise<void>>(async () => undefined);
+  const startTodayRef = useRef<() => Promise<void>>(async () => undefined);
+  const buildReportRef = useRef<() => Promise<void>>(async () => undefined);
   const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -2458,6 +2468,15 @@ export function App({ store, platform, windowControls }: AppProps) {
     void runBackup(backupHandle);
   }, [backupHandle, backupState, backupLastAt, runBackup]);
 
+  useEffect(() => {
+    void store
+      .getPreference<ProjectMap>(PROJECTS_KEY)
+      .then((stored) => {
+        if (stored && typeof stored === 'object') setProjects(stored);
+      })
+      .catch(() => undefined);
+  }, [store]);
+
   const checkStorage = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
     const estimate = await navigator.storage.estimate().catch(() => null);
@@ -2521,6 +2540,9 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:export', label: t('action.exportAll'), hint: t('palette.commandHint'), run: () => void exportArchive() },
       { id: 'cmd:backup', label: t('backup.choose'), hint: t('palette.commandHint'), run: () => void chooseBackupFolder() },
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
+      { id: 'cmd:project', label: t('action.setProject'), hint: t('palette.commandHint'), run: () => setProjectDialog({ value: projectOf(projects, docRef.current?.id ?? '') }) },
+      { id: 'cmd:today', label: t('action.todayTemplate'), hint: t('palette.commandHint'), run: () => void startTodayRef.current() },
+      { id: 'cmd:report', label: t('action.achievementReport'), hint: t('palette.commandHint'), run: () => void buildReportRef.current() },
       { id: 'cmd:prompts', label: t('prompts.title'), hint: t('palette.commandHint'), run: () => void openPromptsRef.current() },
       { id: 'cmd:snippets', label: t('snippets.title'), hint: t('palette.commandHint'), run: () => void openSnippetsRef.current() },
       { id: 'cmd:paste-image', label: t('screenshot.paste'), hint: 'Ctrl+Shift+V', run: () => void pasteScreenshotRef.current() },
@@ -2553,6 +2575,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     locale,
     openSearch,
     paletteQuery,
+    projects,
     runBackup,
     saveNow,
     t,
@@ -2644,6 +2667,62 @@ export function App({ store, platform, windowControls }: AppProps) {
     );
   }, [t]);
 
+  /** Puts a project on the note that is open, and remembers it for the report. */
+  const saveProject = useCallback(
+    async (value: string) => {
+      const documentId = activeDocumentIdRef.current;
+      if (!documentId) return;
+      const name = value.trim();
+      const next: ProjectMap = { ...projects };
+      if (name.length === 0) delete next[documentId];
+      else next[documentId] = name;
+      setProjects(next);
+      await store.setPreference(PROJECTS_KEY, next).catch(() => undefined);
+      setNotice(name.length === 0 ? t('project.cleared') : t('project.saved', { name }));
+    },
+    [projects, store, t],
+  );
+
+  const dateLabel = useMemo(() => {
+    const now = new Date();
+    return now.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  }, [locale]);
+
+  /** A day's list, with a line waiting under every project the user already uses. */
+  const startToday = useCallback(async () => {
+    await addDocument({
+      title: `${t('today.title')} — ${dateLabel}`,
+      text: todayTemplate(projectNames(projects)),
+    });
+  }, [addDocument, dateLabel, projects, t]);
+
+  /** Reads the ticked boxes of every note and writes the report as its own note. */
+  const buildReport = useCallback(async () => {
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return;
+    const docs = await store.listDocuments(workspaceId);
+    const notes: { id: string; title: string; text: string }[] = [];
+    for (const doc of docs) {
+      const record = await store.getDocument(doc.id).catch(() => null);
+      if (!record) continue;
+      const live = doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '';
+      notes.push({ id: doc.id, title: record.title, text: live });
+    }
+    const report = buildAchievementReport(notes, projects, {
+      dateLabel: `${t('report.title')} — ${dateLabel}`,
+      untagged: t('report.untagged'),
+    });
+    await addDocument({ title: `${t('report.title')} — ${dateLabel}`, text: report.markdown });
+    setNotice(t('report.created', { count: report.total }));
+  }, [addDocument, dateLabel, projects, store, t]);
+
+  startTodayRef.current = startToday;
+  buildReportRef.current = buildReport;
+
   const pickPaletteItem = useCallback((item: PaletteItem) => {
     setPaletteOpen(false);
     item.run();
@@ -2733,6 +2812,14 @@ export function App({ store, platform, windowControls }: AppProps) {
             disabled: !activeTab,
             onSelect: () => setAttachmentsOpen(true),
           },
+          {
+            id: 'project-tag',
+            label: t('action.setProject'),
+            disabled: !activeTab,
+            onSelect: () => setProjectDialog({ value: projectOf(projects, activeDocumentId ?? '') }),
+          },
+          { id: 'today-template', label: t('action.todayTemplate'), onSelect: () => void startToday() },
+          { id: 'achievement-report', label: t('action.achievementReport'), onSelect: () => void buildReport() },
           {
             id: 'prompts',
             label: t('prompts.title'),
@@ -3441,6 +3528,49 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       onCancel={() => setSwitchAsk(null)}
     />
+    {projectDialog && (
+      <div className="noto-modal-backdrop" role="presentation" onClick={() => setProjectDialog(null)}>
+        <form
+          className="noto-modal noto-table-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('action.setProject')}
+          onClick={(event) => event.stopPropagation()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = projectDialog.value;
+            setProjectDialog(null);
+            void saveProject(value);
+          }}
+        >
+          <h2>{t('project.dialogTitle')}</h2>
+          <label className="noto-table-field">
+            <span>{t('project.name')}</span>
+            <input
+              className="noto-project-input"
+              value={projectDialog.value}
+              placeholder={t('project.placeholder')}
+              list="noto-projects"
+              autoFocus
+              onChange={(event) => setProjectDialog({ value: event.target.value })}
+            />
+          </label>
+          <datalist id="noto-projects">
+            {projectNames(projects).map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <div className="noto-table-actions">
+            <button type="button" className="noto-ghost" onClick={() => setProjectDialog(null)}>
+              {t('action.cancel')}
+            </button>
+            <button type="submit" className="noto-primary">
+              {t('project.save')}
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
     {tableDialog && (
       <div className="noto-modal-backdrop" role="presentation" onClick={() => setTableDialog(null)}>
         <form
