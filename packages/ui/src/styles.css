@@ -2971,3 +2971,69 @@ body {
 .noto-editor-surface .cm-scroller {
   font-family: var(--noto-font-p, var(--noto-code-font, var(--noto-doc-font, var(--noto-mono))));
 }
+
+/* ----------------------------------------------------------------- kanban --- */
+.noto-kanban {
+  width: min(680px, 92vw);
+}
+
+.noto-kanban-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.noto-kanban-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 80px;
+  padding: 6px;
+  border: 1px solid var(--noto-border);
+  border-radius: 10px;
+  background: var(--noto-surface-2, transparent);
+}
+
+.noto-kanban-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--noto-text-dim);
+  padding-inline: 2px;
+}
+
+.noto-kanban-count {
+  font-weight: 400;
+}
+
+.noto-kanban-card {
+  border: 1px solid var(--noto-border);
+  border-radius: 8px;
+  background: var(--noto-bg);
+  color: var(--noto-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: start;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.noto-kanban-card:hover {
+  background: var(--noto-hover);
+}
+
+.noto-kanban-column[data-state='doing'] .noto-kanban-card {
+  border-inline-start: 3px solid var(--noto-accent);
+}
+
+.noto-kanban-column[data-state='done'] .noto-kanban-card {
+  color: var(--noto-text-dim);
+  text-decoration: line-through;
+}
+
+.noto-kanban-note {
+  margin-block-end: 6px;
+}

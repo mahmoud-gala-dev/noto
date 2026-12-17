@@ -46,6 +46,10 @@ import {
   filterPrompts,
   PROJECTS_KEY,
   cleanMarkdown,
+  kanbanCards,
+  setCardState,
+  type KanbanCard,
+  type TaskState,
   elementFontsFromJson,
   elementFontsToJson,
   elementFontStyle,
@@ -131,6 +135,7 @@ import {
   OutlinePanel,
   SnippetsPanel,
   PromptsPanel,
+  KanbanPanel,
   type PaletteItem,
   type SearchRow,
   ContextMenuHost,
@@ -328,6 +333,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [paletteQuery, setPaletteQuery] = useState('');
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [kanbanOpen, setKanbanOpen] = useState(false);
   const [snippetQuery, setSnippetQuery] = useState('');
   const [snippetList, setSnippetList] = useState<Snippet[]>([]);
   const [promptsOpen, setPromptsOpen] = useState(false);
@@ -342,6 +348,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const startTodayRef = useRef<() => Promise<void>>(async () => undefined);
   const buildReportRef = useRef<() => Promise<void>>(async () => undefined);
   const cleanNoteRef = useRef<() => void>(() => undefined);
+  const openKanbanRef = useRef<() => void>(() => undefined);
   const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -2549,6 +2556,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:export', label: t('action.exportAll'), hint: t('palette.commandHint'), run: () => void exportArchive() },
       { id: 'cmd:backup', label: t('backup.choose'), hint: t('palette.commandHint'), run: () => void chooseBackupFolder() },
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
+      { id: 'cmd:kanban', label: t('kanban.title'), hint: t('palette.commandHint'), run: () => openKanbanRef.current() },
       { id: 'cmd:clean', label: t('action.cleanMarkdown'), hint: t('palette.commandHint'), run: () => cleanNoteRef.current() },
       { id: 'cmd:project', label: t('action.setProject'), hint: t('palette.commandHint'), run: () => setProjectDialog({ value: projectOf(projects, docRef.current?.id ?? '') }) },
       { id: 'cmd:today', label: t('action.todayTemplate'), hint: t('palette.commandHint'), run: () => void startTodayRef.current() },
@@ -2676,6 +2684,28 @@ export function App({ store, platform, windowControls }: AppProps) {
       () => setNotice(t('snippets.copyFailed')),
     );
   }, [t]);
+
+  const kanbanCardList = useMemo(() => (kanbanOpen ? kanbanCards(text) : []), [kanbanOpen, text]);
+
+  /** Moves one card and writes the note back, so the list and the board agree. */
+  const moveCard = useCallback(
+    (card: KanbanCard, state: TaskState) => {
+      const next = setCardState(textRef.current, card, state);
+      const caret = cursorRef.current?.head ?? next.length;
+      codeEditorRef.current?.applyText(next, Math.min(caret, next.length));
+    },
+    [],
+  );
+
+  const openKanban = useCallback(() => {
+    const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+    if (tab?.editorType === 'rich') {
+      setNotice(t('kanban.codeOnly'));
+      return;
+    }
+    setKanbanOpen(true);
+  }, [t]);
+  openKanbanRef.current = openKanban;
 
   /** Rewrites the note's markdown into what a person would have typed. */
   const cleanNote = useCallback(() => {
@@ -2840,6 +2870,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('action.attachments'),
             disabled: !activeTab,
             onSelect: () => setAttachmentsOpen(true),
+          },
+          {
+            id: 'kanban',
+            label: t('kanban.title'),
+            disabled: !activeTab,
+            onSelect: () => openKanban(),
           },
           {
             id: 'clean-markdown',
@@ -3402,7 +3438,15 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       attachmentsPanel={
-        promptsOpen ? (
+        kanbanOpen ? (
+          <KanbanPanel
+            t={t}
+            cards={kanbanCardList}
+            noteTitle={title || t('doc.untitled')}
+            onMove={moveCard}
+            onClose={() => setKanbanOpen(false)}
+          />
+        ) : promptsOpen ? (
           <PromptsPanel
             t={t}
             prompts={shownPrompts}

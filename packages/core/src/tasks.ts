@@ -2,7 +2,8 @@
  * Markdown task items as text.
  *
  * A checklist is the list syntax everyone already writes: `- [ ] call`,
- * `- [x] done`. The plain editor draws those lines as checkboxes, and a tick is
+ * `- [x] done`, and `- [/] started`, which the board uses for its middle
+ * column. The plain editor draws those lines as checkboxes, and a tick is
  * an edit of the one character between the brackets, so the mark is in the
  * document itself: it survives a reload, a sync and a trip through the rich
  * view without a second place to keep it.
@@ -24,7 +25,7 @@ export interface TaskLine {
   marker: string;
 }
 
-const TASK_LINE = /^(\s*)([-*+])\s+\[([ xX])\]\s?/;
+const TASK_LINE = /^(\s*)([-*+])\s+\[([ xX/])\]\s?/;
 
 /** Every task item in the text, in document order. Fenced code is skipped. */
 export function findTaskLines(text: string): TaskLine[] {
