@@ -16,3 +16,4 @@ export * from './tasks.js';
 export * from './images.js';
 export * from './search.js';
 export * from './hash.js';
+export * from './outline.js';

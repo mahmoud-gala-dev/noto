@@ -41,6 +41,9 @@ import {
   positionFirst,
   findMatches,
   makeSnippet,
+  parseOutline,
+  foldForSearch,
+  type OutlineHeading,
   rankResults,
   searchNotes,
   type SearchMatch,
@@ -59,6 +62,19 @@ import {
 } from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
 import { isIndexableFile, loadFileTextIndex, readFileText, saveFileTextIndex, type FileTextIndex } from './file-index';
+import { buildArchive, readArchive, type ArchiveNote } from './archive';
+import {
+  BACKUP_FOLDER_KEY,
+  BACKUP_LAST_KEY,
+  backupDue,
+  backupFileName,
+  backupPermission,
+  pickBackupFolder,
+  requestBackupPermission,
+  supportsBackup,
+  writeBackupFile,
+  type BackupPermission,
+} from './backup';
 import type {
   Attachment,
   DocumentRecord,
@@ -92,6 +108,9 @@ import {
   ConfirmDialog,
   SearchPanel,
   FileTextView,
+  Palette,
+  OutlinePanel,
+  type PaletteItem,
   type SearchRow,
   ContextMenuHost,
   type ContextMenuState,
@@ -272,6 +291,24 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [searchCorpus, setSearchCorpus] = useState<{ id: string; title: string; text: string }[]>([]);
   const [searchFiles, setSearchFiles] = useState<{ id: string; title: string; text: string; noteId: string; noteTitle: string }[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  // The weekly backup: the folder the user picked, what it allows right now,
+  // and when the last copy was written.
+  const [backupHandle, setBackupHandle] = useState<FileSystemDirectoryHandle | null>(null);
+  const [backupState, setBackupState] = useState<BackupPermission>('unsupported');
+  const [backupLastAt, setBackupLastAt] = useState<number | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const backupBusyRef = useRef(false);
+  backupBusyRef.current = backupBusy;
+  const [storageWarn, setStorageWarn] = useState<number | null>(null);
+  const [storageHidden, setStorageHidden] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [backupHidden, setBackupHidden] = useState(false);
+  const openPaletteRef = useRef<() => void>(() => undefined);
+  const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [hitState, setHitState] = useState<{ documentId: string; matches: SearchMatch[]; index: number } | null>(null);
   // The text read out of uploaded files, and the file whose text is on screen.
   const [fileText, setFileText] = useState<FileTextIndex>({});
@@ -739,8 +776,163 @@ export function App({ store, platform, windowControls }: AppProps) {
     setRecovery([]);
   }, [recovery, store]);
 
-  /**
-   * Reads one file's text in the background. The file is already stored and
+  /** Every note and every uploaded file in the workspace, as one zip. */
+  const collectArchive = useCallback(async (): Promise<{ bytes: Uint8Array; count: number } | null> => {
+    const workspaceId = workspaceRef.current;
+    if (!workspaceId) return null;
+    {
+      const docs = await store.listDocuments(workspaceId);
+      const folders = await store.listFolders(workspaceId).catch(() => [] as Folder[]);
+      const folderName = new Map(folders.map((folder) => [folder.id, folder.name]));
+      const notes: ArchiveNote[] = [];
+      for (const doc of docs) {
+        const record = await store.getDocument(doc.id);
+        if (!record) continue;
+        const list = await store.listAttachments(doc.id).catch(() => [] as Attachment[]);
+        const files = [];
+        for (const attachment of list) {
+          const bytes = await store.getAttachmentBytes(attachment.id).catch(() => null);
+          if (!bytes) continue;
+          files.push({ filename: attachment.filename, mimeType: attachment.mimeType, bytes });
+        }
+        notes.push({
+          id: doc.id,
+          title: record.title,
+          editorType: record.body?.format === 'rich' ? 'rich' : 'plain',
+          folder: doc.folderId ? folderName.get(doc.folderId) ?? null : null,
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+          text: doc.id === docRef.current?.id ? textRef.current : record.body?.text ?? '',
+          files,
+        });
+      }
+      return { bytes: buildArchive(notes), count: notes.length };
+    }
+  }, [store]);
+
+  const exportArchive = useCallback(async () => {
+    setArchiveBusy(true);
+    try {
+      const built = await collectArchive();
+      if (!built) return;
+      const blob = new Blob([built.bytes as unknown as BlobPart], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.download = `noto-${stamp}.zip`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setNotice(t('archive.exported', { count: built.count }));
+    } catch {
+      setNotice(t('archive.failed'));
+    } finally {
+      setArchiveBusy(false);
+    }
+  }, [collectArchive, t]);
+
+  /** Writes one copy into the folder the user picked, and remembers when. */
+  const runBackup = useCallback(
+    async (handle: FileSystemDirectoryHandle | null) => {
+      if (!handle) return false;
+      setBackupBusy(true);
+      try {
+        const built = await collectArchive();
+        if (!built) return false;
+        const name = backupFileName();
+        await writeBackupFile(handle, name, built.bytes);
+        const now = Date.now();
+        setBackupLastAt(now);
+        void store.setPreference(BACKUP_LAST_KEY, now).catch(() => undefined);
+        setNotice(t('backup.done', { name }));
+        return true;
+      } catch {
+        setNotice(t('backup.failed'));
+        return false;
+      } finally {
+        setBackupBusy(false);
+      }
+    },
+    [collectArchive, store, t],
+  );
+
+  /** Picks a folder for the weekly copy, and takes one straight away. */
+  const chooseBackupFolder = useCallback(async () => {
+    if (!supportsBackup()) {
+      setNotice(t('backup.unsupported'));
+      return;
+    }
+    const handle = await pickBackupFolder();
+    if (!handle) return;
+    setBackupHandle(handle);
+    void store.setPreference(BACKUP_FOLDER_KEY, handle).catch(() => undefined);
+    const state = await backupPermission(handle);
+    setBackupState(state);
+    if (state === 'granted') await runBackup(handle);
+  }, [runBackup, store, t]);
+
+  /** Lets the app write into the folder again, from the banner's own click. */
+  const allowBackup = useCallback(async () => {
+    if (!backupHandle) {
+      await chooseBackupFolder();
+      return;
+    }
+    const state = await requestBackupPermission(backupHandle);
+    setBackupState(state);
+    if (state === 'granted') {
+      await runBackup(backupHandle);
+      return;
+    }
+    // The browser can refuse without a fresh click; say so rather than sit silent.
+    setNotice(t('backup.denied', { name: backupHandle.name }));
+  }, [backupHandle, chooseBackupFolder, runBackup, t]);
+
+  /** Puts an archive back: one note per entry, with the files it carried. */
+  const importArchive = useCallback(
+    async (file: File) => {
+      const workspaceId = workspaceRef.current;
+      if (!workspaceId) return;
+      setArchiveBusy(true);
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const archive = readArchive(bytes);
+        let created = 0;
+        let first: string | null = null;
+        for (const note of archive.notes) {
+          const record = await store.createDocument({ workspaceId, title: note.title || t('doc.untitled') });
+          await store.saveBody(
+            record.id,
+            { text: note.text, format: note.editorType === 'rich' ? 'rich' : 'text' },
+            record.rev,
+          );
+          for (const attachment of note.files) {
+            await store
+              .addAttachment({
+                documentId: record.id,
+                filename: attachment.filename,
+                mimeType: attachment.mimeType,
+                bytes: attachment.bytes,
+              })
+              .catch(() => undefined);
+          }
+          created += 1;
+          if (!first) first = record.id;
+        }
+        await refreshLibraryRef.current(workspaceId);
+        setNotice(t('archive.imported', { count: created }));
+        if (first) await openDocumentByIdRef.current?.(first);
+      } catch {
+        setNotice(t('archive.failed'));
+      } finally {
+        setArchiveBusy(false);
+      }
+    },
+    [store, t],
+  );
+
+  /** Reads one file's text in the background. The file is already stored and
    * visible; this only fills the index that search reads, and it says so while
    * it works instead of holding the upload up.
    */
@@ -977,6 +1169,8 @@ export function App({ store, platform, windowControls }: AppProps) {
       return { ...current, index: next };
     });
   }, []);
+
+  openDocumentByIdRef.current = openDocumentById;
 
   const closeTabById = useCallback(
     async (tabId: string) => {
@@ -1387,9 +1581,16 @@ export function App({ store, platform, windowControls }: AppProps) {
       event.preventDefault();
       void openSearch();
     };
+    const onPaletteKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.code !== 'KeyK') return;
+      event.preventDefault();
+      openPaletteRef.current();
+    };
+    window.addEventListener('keydown', onPaletteKey, true);
     window.addEventListener('keydown', onSearchKey, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
+      window.removeEventListener('keydown', onPaletteKey, true);
       window.removeEventListener('keydown', onSearchKey, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
@@ -2205,6 +2406,136 @@ export function App({ store, platform, windowControls }: AppProps) {
     );
   }, [attachments, t]);
 
+  // The folder and its permission come back from the store on every load; the
+  // permission itself never survives a restart, which is what the banner is for.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const handle = (await store.getPreference<FileSystemDirectoryHandle>(BACKUP_FOLDER_KEY).catch(() => null)) ?? null;
+      const lastAt = (await store.getPreference<number>(BACKUP_LAST_KEY).catch(() => null)) ?? null;
+      const state = await backupPermission(handle);
+      if (cancelled) return;
+      setBackupHandle(handle);
+      setBackupLastAt(typeof lastAt === 'number' ? lastAt : null);
+      setBackupState(handle ? state : supportsBackup() ? 'prompt' : 'unsupported');
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [store]);
+
+  /** Once a week, when the folder is still allowed, a copy is written without asking. */
+  useEffect(() => {
+    if (!backupHandle || backupState !== 'granted' || backupBusyRef.current) return;
+    if (!backupDue(backupLastAt)) return;
+    void runBackup(backupHandle);
+  }, [backupHandle, backupState, backupLastAt, runBackup]);
+
+  const checkStorage = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
+    const estimate = await navigator.storage.estimate().catch(() => null);
+    if (!estimate?.quota) return;
+    const ratio = (estimate.usage ?? 0) / estimate.quota;
+    setStorageWarn(ratio >= 0.8 ? ratio : null);
+  }, []);
+
+  useEffect(() => {
+    void checkStorage();
+  }, [attachments, checkStorage]);
+
+  const outline = useMemo(() => (outlineOpen ? parseOutline(text) : []), [outlineOpen, text]);
+
+  /** Jumps to a heading: the code view by offset, the rich view by its element. */
+  const pickHeading = useCallback((heading: OutlineHeading) => {
+    const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+    if (!tab) return;
+    if (tab.editorType === 'rich') {
+      const nodes = document.querySelectorAll(
+        '.noto-rich-content h1, .noto-rich-content h2, .noto-rich-content h3, .noto-rich-content h4, .noto-rich-content h5, .noto-rich-content h6',
+      );
+      const node = nodes[heading.index];
+      if (node instanceof HTMLElement) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    codeEditorRef.current?.reveal(heading.offset, heading.offset + heading.text.length);
+  }, []);
+
+  const openPalette = useCallback(() => {
+    setPaletteQuery('');
+    setPaletteOpen(true);
+  }, []);
+  openPaletteRef.current = openPalette;
+
+  /** Everything the palette can do, notes first: what is here, then what it does. */
+  const paletteItems = useMemo<PaletteItem[]>(() => {
+    const folded = foldForSearch(paletteQuery.trim()).text;
+    const keep = (label: string) => (folded.length === 0 ? true : foldForSearch(label).text.includes(folded));
+    const items: PaletteItem[] = [];
+    for (const doc of workspaceDocs) {
+      // The open note's title is what is on screen now, not what the list read.
+      const live = doc.id === docRef.current?.id ? titleRef.current : doc.title;
+      const label = live || t('doc.untitled');
+      if (!keep(label)) continue;
+      items.push({
+        id: `note:${doc.id}`,
+        label,
+        hint: t('palette.noteHint'),
+        group: t('palette.notes'),
+        run: () => {
+          void openDocumentByIdRef.current?.(doc.id);
+        },
+      });
+    }
+    const commands: { id: string; label: string; hint: string; run: () => void }[] = [
+      { id: 'cmd:new', label: t('action.newDocument'), hint: t('palette.commandHint'), run: () => void addDocument({}) },
+      { id: 'cmd:save', label: t('action.saveNow'), hint: t('palette.commandHint'), run: () => saveNow() },
+      { id: 'cmd:search', label: t('search.title'), hint: 'Ctrl+Shift+F', run: () => void openSearch() },
+      { id: 'cmd:outline', label: t('outline.title'), hint: t('palette.commandHint'), run: () => setOutlineOpen(true) },
+      { id: 'cmd:export', label: t('action.exportAll'), hint: t('palette.commandHint'), run: () => void exportArchive() },
+      { id: 'cmd:backup', label: t('backup.choose'), hint: t('palette.commandHint'), run: () => void chooseBackupFolder() },
+      { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
+      { id: 'cmd:files', label: t('action.attachments'), hint: t('palette.commandHint'), run: () => setAttachmentsOpen(true) },
+      { id: 'cmd:library', label: t('action.library'), hint: t('palette.commandHint'), run: () => setLibraryOpen(true) },
+      {
+        id: 'cmd:theme',
+        label: `${t('action.theme')}: ${theme === 'dark' ? t('theme.light') : t('theme.dark')}`,
+        hint: t('palette.commandHint'),
+        run: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+      },
+      {
+        id: 'cmd:locale',
+        label: `${t('action.language')}: ${locale === 'ar' ? 'English' : 'العربية'}`,
+        hint: t('palette.commandHint'),
+        run: () => setLocale(locale === 'ar' ? 'en' : 'ar'),
+      },
+      { id: 'cmd:shortcuts', label: t('action.shortcuts'), hint: '?', run: () => setShortcutsOpen(true) },
+    ];
+    for (const command of commands) {
+      if (!keep(command.label)) continue;
+      items.push({ ...command, group: t('palette.commands') });
+    }
+    return items.slice(0, 60);
+  }, [
+    addDocument,
+    backupHandle,
+    chooseBackupFolder,
+    exportArchive,
+    locale,
+    openSearch,
+    paletteQuery,
+    runBackup,
+    saveNow,
+    t,
+    theme,
+    title,
+    workspaceDocs,
+  ]);
+
+  const pickPaletteItem = useCallback((item: PaletteItem) => {
+    setPaletteOpen(false);
+    item.run();
+  }, []);
+
   const menus: MenuGroup[] = useMemo(
     () => [
       {
@@ -2219,6 +2550,30 @@ export function App({ store, platform, windowControls }: AppProps) {
             onSelect: () => void reopenClosed(),
           },
           { id: 'save', label: t('action.saveNow'), onSelect: saveNow },
+          {
+            id: 'export-archive',
+            label: archiveBusy ? t('archive.working') : t('action.exportAll'),
+            disabled: archiveBusy,
+            onSelect: () => void exportArchive(),
+          },
+          {
+            id: 'import-archive',
+            label: t('action.importArchive'),
+            disabled: archiveBusy,
+            onSelect: () => importInputRef.current?.click(),
+          },
+          {
+            id: 'backup-folder',
+            label: t('backup.choose'),
+            disabled: !supportsBackup(),
+            onSelect: () => void chooseBackupFolder(),
+          },
+          {
+            id: 'backup-now',
+            label: backupBusy ? t('backup.working') : t('backup.now'),
+            disabled: !backupHandle || backupBusy,
+            onSelect: () => void runBackup(backupHandle),
+          },
           { id: 'sync', label: t('sync.title'), onSelect: () => setSyncOpen(true) },
         ],
       },
@@ -2265,6 +2620,13 @@ export function App({ store, platform, windowControls }: AppProps) {
             disabled: !activeTab,
             onSelect: () => setAttachmentsOpen(true),
           },
+          {
+            id: 'outline',
+            label: t('outline.title'),
+            disabled: !activeTab,
+            onSelect: () => setOutlineOpen(true),
+          },
+          { id: 'palette', label: t('palette.title'), onSelect: () => openPalette() },
           {
             id: 'appearance',
             label: t('action.appearance'),
@@ -2708,7 +3070,15 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       attachmentsPanel={
-        attachmentsOpen && activeTab ? (
+        outlineOpen && activeTab ? (
+          <OutlinePanel
+            t={t}
+            headings={outline}
+            currentIndex={null}
+            onPick={pickHeading}
+            onClose={() => setOutlineOpen(false)}
+          />
+        ) : attachmentsOpen && activeTab ? (
           <AttachmentsPanel
             t={t}
             attachments={attachments}
@@ -2964,6 +3334,42 @@ export function App({ store, platform, windowControls }: AppProps) {
         onClose={() => setSearchOpen(false)}
       />
     )}
+    {paletteOpen && (
+      <Palette
+        t={t}
+        query={paletteQuery}
+        onQueryChange={setPaletteQuery}
+        items={paletteItems}
+        onPick={pickPaletteItem}
+        onClose={() => setPaletteOpen(false)}
+      />
+    )}
+    {backupHandle && backupState !== 'granted' && !backupHidden && (
+      <div className="noto-bar noto-backup-bar" role="status">
+        <span className="noto-bar-text">
+          {backupState === 'denied'
+            ? t('backup.denied', { name: backupHandle.name })
+            : t('backup.renew', { name: backupHandle.name })}
+        </span>
+        <button type="button" className="noto-primary" onClick={() => void allowBackup()}>
+          {t('backup.allow')}
+        </button>
+        <button type="button" className="noto-ghost" onClick={() => setBackupHidden(true)}>
+          {t('backup.notNow')}
+        </button>
+      </div>
+    )}
+    {storageWarn !== null && !storageHidden && (
+      <div className="noto-bar noto-storage-bar" role="status">
+        <span className="noto-bar-text">{t('storage.warn', { percent: Math.round(storageWarn * 100) })}</span>
+        <button type="button" className="noto-primary" onClick={() => void exportArchive()}>
+          {t('action.exportAll')}
+        </button>
+        <button type="button" className="noto-ghost" onClick={() => setStorageHidden(true)}>
+          {t('action.close')}
+        </button>
+      </div>
+    )}
     {hitState && hitState.matches.length > 1 && hitState.documentId === activeDocumentId && (
       <div className="noto-hit-bar" role="status">
         <span className="noto-hit-count">
@@ -2980,6 +3386,18 @@ export function App({ store, platform, windowControls }: AppProps) {
         </button>
       </div>
     )}
+    <input
+      ref={importInputRef}
+      type="file"
+      accept=".zip,application/zip"
+      className="noto-rich-file noto-archive-file"
+      aria-label={t('action.importArchive')}
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (file) void importArchive(file);
+      }}
+    />
     <input
       ref={fileInputRef}
       type="file"
