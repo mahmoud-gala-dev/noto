@@ -1,11 +1,11 @@
-const CACHE = 'noto-f781306a00fd';
+const CACHE = 'noto-7a8672632015';
 const PRECACHE = [
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-192.png",
   "./icon-512.png",
-  "./assets/index-B8t6RXa8.js",
+  "./assets/index-CTLhlOk5.js",
   "./assets/amiri-400-arabic-D0NIBXga.woff2",
   "./assets/amiri-400-latin-Czk41Rjn.woff2",
   "./assets/amiri-700-arabic-D8FrblyB.woff2",
