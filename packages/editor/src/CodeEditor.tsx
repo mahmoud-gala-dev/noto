@@ -159,6 +159,12 @@ class ImageWidget extends WidgetType {
       view.dispatch({ selection: { anchor: Math.min(this.from + 1, this.to) }, scrollIntoView: true });
       view.focus();
     });
+    wrap.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) {
+        view.dispatch({ selection: { anchor: Math.min(this.from + 1, this.to) } });
+        view.focus();
+      }
+    });
     return wrap;
   }
 
@@ -398,14 +404,20 @@ class TableWidget extends WidgetType {
     });
 
     // A press in a cell must not move the editor's own caret, and a press on
-    // the table's edges must not either.
+    // the table's edges must not either. A right press is about this table, so
+    // it puts the caret in the block first: the source comes back and the
+    // table actions in the menu apply to the table that was pressed.
     wrap.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) {
+        view.dispatch({ selection: { anchor: Math.min(this.from + 1, this.to) } });
+        view.focus();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (target?.tagName === 'INPUT') {
         event.stopPropagation();
         return;
       }
-      if (event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
     });
