@@ -23,6 +23,20 @@ describe('font library', () => {
     expect(latin?.families.length).toBeGreaterThanOrEqual(3);
   });
 
+  it('offers handwriting faces for Arabic and for Latin, each drawn by its own font', () => {
+    const arabic = FONT_GROUPS.find((group) => group.id === 'handwritingArabic');
+    const latin = FONT_GROUPS.find((group) => group.id === 'handwritingLatin');
+    expect(arabic?.families.length).toBeGreaterThanOrEqual(2);
+    expect(latin?.families.length).toBeGreaterThanOrEqual(2);
+    // An Arabic face is never asked to draw from a Latin-only stack: every
+    // handwriting stack names its own family first.
+    for (const family of [...(arabic?.families ?? []), ...(latin?.families ?? [])]) {
+      expect(fontStack(family).startsWith(`"${family}"`)).toBe(true);
+    }
+    expect(fontStack('Aref Ruqaa')).toContain('Amiri');
+    expect(fontStack('Lateef')).toContain('Amiri');
+  });
+
   it('resolves a bundled face to a stack that names it first', () => {
     expect(fontStack('Noto Naskh Arabic').startsWith('"Noto Naskh Arabic"')).toBe(true);
     expect(fontStack('Reem Kufi').startsWith('"Reem Kufi"')).toBe(true);

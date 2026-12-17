@@ -14,6 +14,11 @@ export const FONT_FAMILIES = [
   'Serif',
   'JetBrains Mono',
   'Monospace',
+  'Aref Ruqaa',
+  'Lateef',
+  'Caveat',
+  'Patrick Hand',
+  'Dancing Script',
 ] as const;
 export type FontFamily = (typeof FONT_FAMILIES)[number];
 
@@ -29,12 +34,24 @@ const FONT_STACKS: Record<FontFamily, string> = {
   Serif: 'Georgia, "Noto Naskh Arabic", "Times New Roman", serif',
   'JetBrains Mono': '"JetBrains Mono", "Cairo", ui-monospace, Consolas, monospace',
   Monospace: 'ui-monospace, "Cascadia Mono", "Cairo", Consolas, "Courier New", monospace',
+  // Handwriting faces. The two Arabic ones carry their own Arabic glyphs and
+  // join the letters themselves; each stack names an Arabic face before a
+  // serif, so a Latin-only face is never asked to draw Arabic.
+  'Aref Ruqaa': '"Aref Ruqaa", "Amiri", "Times New Roman", serif',
+  Lateef: '"Lateef", "Amiri", "Times New Roman", serif',
+  Caveat: '"Caveat", "Patrick Hand", "Cairo", cursive',
+  'Patrick Hand': '"Patrick Hand", "Caveat", "Cairo", cursive',
+  'Dancing Script': '"Dancing Script", "Caveat", "Cairo", cursive',
 };
 
 /** The picker groups the bundled faces so the Arabic and Latin sets are obvious. */
 export const FONT_GROUPS: readonly { id: string; families: readonly FontFamily[] }[] = [
   { id: 'arabic', families: ['Cairo', 'Tajawal', 'Amiri', 'Noto Naskh Arabic', 'Reem Kufi'] },
   { id: 'latin', families: ['Inter', 'Lora', 'Serif'] },
+  // Handwriting, kept in its own two groups so the Arabic and Latin sets are
+  // told apart at a glance in the picker.
+  { id: 'handwritingArabic', families: ['Aref Ruqaa', 'Lateef'] },
+  { id: 'handwritingLatin', families: ['Caveat', 'Patrick Hand', 'Dancing Script'] },
   { id: 'code', families: ['JetBrains Mono', 'Monospace'] },
   { id: 'system', families: ['System'] },
 ];
