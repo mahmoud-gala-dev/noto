@@ -1,7 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { Node } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { isSafeLinkHref, parseYouTubeUrl, richToMarkdown, youtubeEmbedFor, type RichDocument } from '@noto/core';
 import { sanitizePastedHtml } from './sanitize.js';
 
@@ -10,9 +12,23 @@ export interface AttachedFile {
   filename: string;
 }
 
+export type TableAction =
+  | 'addRowBefore'
+  | 'addRowAfter'
+  | 'deleteRow'
+  | 'addColumnBefore'
+  | 'addColumnAfter'
+  | 'deleteColumn'
+  | 'deleteTable';
+
 export interface RichEditorHandle {
   insertImage: (attachmentId: string, alt: string) => void;
   insertFiles: (files: File[]) => void;
+  /** A table with a header row: `rows` counts that header. */
+  insertTable: (rows: number, columns: number) => void;
+  /** Runs a table action where the caret is; false when it is not in a table. */
+  tableAction: (action: TableAction) => boolean;
+  isInTable: () => boolean;
 }
 
 export interface RichEditorProps {
@@ -208,6 +224,10 @@ export function RichEditor(props: RichEditorProps) {
         }),
         ImageNode,
         YoutubeNode,
+        Table.configure({ resizable: false, allowTableNodeSelection: true }),
+        TableRow,
+        TableHeader,
+        TableCell,
       ],
       content: props.content,
       editorProps: {
@@ -236,6 +256,15 @@ export function RichEditor(props: RichEditorProps) {
           return true;
         },
         transformPastedHTML: (html: string) => sanitizePastedHtml(html),
+        handleDOMEvents: {
+          // Right-clicking a cell acts on that cell: the app's menu asks this
+          // editor whether the caret is in a table, so the caret moves first.
+          contextmenu: (view, event) => {
+            const position = view.posAtCoords({ left: event.clientX, top: event.clientY });
+            if (position) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(position.pos))));
+            return false;
+          },
+        },
         handlePaste: (_view, event) => {
           const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
           if (files.length === 0 || !attachRef.current) return false;
@@ -262,6 +291,43 @@ export function RichEditor(props: RichEditorProps) {
       insertFiles: (files: File[]) => {
         void insertFiles(files);
       },
+      insertTable: (rows: number, columns: number) => {
+        const instance = editorRef.current;
+        if (!instance) return;
+        instance
+          .chain()
+          .focus()
+          .insertTable({
+            rows: Math.max(2, Math.min(200, Math.round(rows))),
+            cols: Math.max(1, Math.min(30, Math.round(columns))),
+            withHeaderRow: true,
+          })
+          .run();
+      },
+      tableAction: (action: TableAction) => {
+        const instance = editorRef.current;
+        if (!instance || !instance.isActive('table')) return false;
+        const chain = instance.chain().focus();
+        switch (action) {
+          case 'addRowBefore':
+            return chain.addRowBefore().run();
+          case 'addRowAfter':
+            return chain.addRowAfter().run();
+          case 'deleteRow':
+            return chain.deleteRow().run();
+          case 'addColumnBefore':
+            return chain.addColumnBefore().run();
+          case 'addColumnAfter':
+            return chain.addColumnAfter().run();
+          case 'deleteColumn':
+            return chain.deleteColumn().run();
+          case 'deleteTable':
+            return chain.deleteTable().run();
+          default:
+            return false;
+        }
+      },
+      isInTable: () => Boolean(editorRef.current?.isActive('table')),
     }),
     [],
   );

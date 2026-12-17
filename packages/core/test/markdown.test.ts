@@ -71,12 +71,13 @@ describe('switch warnings', () => {
     expect(richSwitchWarnings('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)')).toEqual([]);
     expect(richSwitchWarnings('- [ ] todo')).toEqual(['task']);
     expect(richSwitchWarnings('- one\n  - nested')).toEqual(['nestedList']);
-    expect(richSwitchWarnings('| a | b |\n| --- | --- |\n| 1 | 2 |')).toEqual(['table']);
+    // Tables are a real node in the rich schema now, so the switch keeps them.
+    expect(richSwitchWarnings('| a | b |\n| --- | --- |\n| 1 | 2 |')).toEqual([]);
   });
 
   it('reports every reason at once, in a stable order', () => {
     const text = '#### Deep\n\n| a | b |\n| --- | --- |\n\n![x](./x.png)\n\n- [ ] todo\n- a\n  - b';
-    expect(richSwitchWarnings(text)).toEqual(['heading', 'table', 'image', 'task', 'nestedList']);
+    expect(richSwitchWarnings(text)).toEqual(['heading', 'image', 'task', 'nestedList']);
   });
 });
 
@@ -100,7 +101,7 @@ describe('fitting a document to the rich schema', () => {
   });
 
   it('keeps an unknown block as a paragraph instead of dropping its text', () => {
-    const doc = { type: 'doc' as const, content: [{ type: 'table', content: [{ type: 'text' as const, text: 'cell' }] }] };
+    const doc = { type: 'doc' as const, content: [{ type: 'figure', content: [{ type: 'text' as const, text: 'cell' }] }] };
     const fitted = fitRichDocument(doc);
     expect(fitted.content[0]?.type).toBe('paragraph');
     expect(richToMarkdown(fitted)).toBe('cell');
@@ -133,5 +134,56 @@ describe('images and video in the bridge', () => {
     expect(richToMarkdown(doc)).toBe('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)');
     const back = markdownToRich('[youtube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)');
     expect(back.content[0]?.type).toBe('youtube');
+  });
+});
+
+describe('tables in the bridge', () => {
+  const markdown = '| الشركة | الحالة |\n| --- | --- |\n| Lipton | مكتمل |';
+
+  it('reads a table as table nodes with a header row', () => {
+    const doc = markdownToRich(markdown);
+    const table = doc.content[0];
+    expect(table?.type).toBe('table');
+    expect(table?.content?.map((row) => row.type)).toEqual(['tableRow', 'tableRow']);
+    expect(table?.content?.[0]?.content?.map((cell) => cell.type)).toEqual(['tableHeader', 'tableHeader']);
+    expect(table?.content?.[1]?.content?.map((cell) => cell.type)).toEqual(['tableCell', 'tableCell']);
+  });
+
+  it('writes the table back as the same markdown, header divider included', () => {
+    expect(richToMarkdown(markdownToRich(markdown))).toBe(markdown);
+  });
+
+  it('keeps an escaped pipe inside a cell', () => {
+    const text = '| a | b |\n| --- | --- |\n| x \\| y | z |';
+    const back = richToMarkdown(markdownToRich(text));
+    expect(back).toBe(text);
+  });
+
+  it('pads a short row so the document stays a valid table', () => {
+    const doc = markdownToRich('| a | b |\n| --- | --- |\n| only |');
+    expect(richToMarkdown(doc)).toBe('| a | b |\n| --- | --- |\n| only |  |');
+  });
+
+  it('leaves a line with a pipe but no divider as ordinary text', () => {
+    const doc = markdownToRich('a | b');
+    expect(doc.content[0]?.type).toBe('paragraph');
+  });
+
+  it('fits a table cell that holds bare text into a paragraph', () => {
+    const doc = {
+      type: 'doc' as const,
+      content: [
+        {
+          type: 'table',
+          content: [
+            { type: 'tableRow', content: [{ type: 'tableHeader', content: [{ type: 'text' as const, text: 'h' }] }] },
+          ],
+        },
+      ],
+    };
+    const fitted = fitRichDocument(doc);
+    const cell = fitted.content[0]?.content?.[0]?.content?.[0];
+    expect(cell?.content?.[0]?.type).toBe('paragraph');
+    expect(richToMarkdown(fitted)).toBe('| h |\n| --- |');
   });
 });

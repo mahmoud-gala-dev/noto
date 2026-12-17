@@ -10,6 +10,10 @@ import {
   formatBytes,
   appearanceToStored,
   appearanceToStyle,
+  applyTableOp,
+  emptyTable,
+  findTableAt,
+  type TableOp,
   fitRichDocument,
   markdownToRich,
   resolveDocumentAppearance,
@@ -41,7 +45,13 @@ import {
   type ClosedTabRecord,
 } from '@noto/core';
 import { installAvailable, onInstallAvailable, promptInstall, watchForUpdates } from './pwa';
-import { CodeEditor, RichEditor, type RichEditorHandle } from '@noto/editor';
+import {
+  CodeEditor,
+  RichEditor,
+  type CodeEditorHandle,
+  type RichEditorHandle,
+  type TableAction,
+} from '@noto/editor';
 import { createTranslator, directionFor, type Locale } from '@noto/i18n';
 import type {
   Attachment,
@@ -99,6 +109,17 @@ const MIME_BY_EXT: Record<string, string> = {
 const mimeOf = (filename: string): string => {
   const extension = filename.split('.').pop()?.toLowerCase() ?? '';
   return MIME_BY_EXT[extension] ?? 'application/octet-stream';
+};
+
+/** The rich editor and the markdown table module name the same actions differently. */
+const TABLE_OP: Record<TableAction, TableOp> = {
+  addRowBefore: 'addRowAbove',
+  addRowAfter: 'addRowBelow',
+  deleteRow: 'deleteRow',
+  addColumnBefore: 'addColumnBefore',
+  addColumnAfter: 'addColumnAfter',
+  deleteColumn: 'deleteColumn',
+  deleteTable: 'deleteTable',
 };
 
 const WELCOME = `مرحباً بك في نوتو.
@@ -226,10 +247,12 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [workspaceDocs, setWorkspaceDocs] = useState<DocumentSummary[]>([]);
   const richEditorRef = useRef<RichEditorHandle | null>(null);
+  const codeEditorRef = useRef<CodeEditorHandle | null>(null);
   const mediaUrlsRef = useRef<Map<string, string>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [canReopen, setCanReopen] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [tableDialog, setTableDialog] = useState<{ rows: number; columns: number } | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const switchEditorTypeRef = useRef<(id: string) => Promise<void>>(async () => undefined);
   const richRef = useRef<RichDocument | null>(null);
@@ -1128,6 +1151,51 @@ export function App({ store, platform, windowControls }: AppProps) {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [addDocument, closeTabById, openTab, reopenClosed, saveNow, togglePin]);
 
+  /** Where the caret is in the code view, which is where a table action lands. */
+  const plainCaret = useCallback(() => cursorRef.current?.head ?? textRef.current.length, []);
+
+  /** A table action in the code view is an edit of the markdown itself. */
+  const runPlainTableOp = useCallback(
+    (op: TableOp) => {
+      const result = applyTableOp(textRef.current, plainCaret(), op);
+      if (!result) {
+        setNotice(t('notice.notInTable'));
+        return;
+      }
+      // The edit goes through the editor itself, so the document, the caret
+      // and the saved text all move together with no second render in between.
+      codeEditorRef.current?.applyText(result.text, result.caret);
+    },
+    [plainCaret, t],
+  );
+
+  /** One table action, whichever view is open. */
+  const runTableAction = useCallback(
+    (action: TableAction) => {
+      const rich = tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.editorType === 'rich';
+      if (rich) {
+        if (!richEditorRef.current?.tableAction(action)) setNotice(t('notice.notInTable'));
+        return;
+      }
+      runPlainTableOp(TABLE_OP[action]);
+    },
+    [runPlainTableOp, t],
+  );
+
+  const insertTable = useCallback(
+    (rows: number, columns: number) => {
+      const rich = tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.editorType === 'rich';
+      if (rich) {
+        richEditorRef.current?.insertTable(rows, columns);
+        return;
+      }
+      // The caret starts in the first header cell, so the next table action
+      // applies to the table that was just made.
+      codeEditorRef.current?.insertBlock(emptyTable(rows, columns), 2);
+    },
+    [],
+  );
+
   const registry = useMemo(() => {
     const r = new CommandRegistry();
     const tabsNow = () => tabsRef.current;
@@ -1191,6 +1259,41 @@ export function App({ store, platform, windowControls }: AppProps) {
       run: () => { void pasteFromClipboard(); } });
     r.register({ id: 'editor.pasteImage', scope: 'editor', titleKey: 'action.pasteImage', enabled: () => true,
       run: () => { void pasteImageFromClipboard(); } });
+    // Tables: insert from a preset or from the dialog, then the row and column
+    // actions, which only make sense with the caret inside a table.
+    const TABLE_PRESETS: Array<[number, number]> = [[2, 2], [3, 3], [4, 4], [2, 4], [4, 2]];
+    r.register({ id: 'editor.insertTable', scope: 'editor', titleKey: 'action.insertTable', enabled: () => true,
+      run: () => setTableDialog({ rows: 3, columns: 3 }),
+      children: () => [
+        ...TABLE_PRESETS.map(([rows, columns]) => `editor.insertTable.${rows}x${columns}`),
+        'editor.insertTable.custom',
+      ] });
+    for (const [rows, columns] of TABLE_PRESETS) {
+      r.register({ id: `editor.insertTable.${rows}x${columns}`, scope: 'editor', titleKey: `table.preset.${rows}x${columns}`,
+        enabled: () => true, run: () => insertTable(rows, columns) });
+    }
+    r.register({ id: 'editor.insertTable.custom', scope: 'editor', titleKey: 'table.custom', enabled: () => true,
+      run: () => setTableDialog({ rows: 3, columns: 3 }) });
+    const tableActions: Array<[TableAction, string]> = [
+      ['addRowBefore', 'action.tableAddRowBefore'],
+      ['addRowAfter', 'action.tableAddRowAfter'],
+      ['deleteRow', 'action.tableDeleteRow'],
+      ['addColumnBefore', 'action.tableAddColumnBefore'],
+      ['addColumnAfter', 'action.tableAddColumnAfter'],
+      ['deleteColumn', 'action.tableDeleteColumn'],
+      ['deleteTable', 'action.tableDeleteTable'],
+    ];
+    for (const [action, titleKey] of tableActions) {
+      r.register({
+        id: `editor.table.${action}`,
+        scope: 'editor',
+        titleKey,
+        danger: action === 'deleteTable' || action === 'deleteRow' || action === 'deleteColumn',
+        enabled: (ctx) => ctx.inTable,
+        disabledReason: () => t('notice.notInTable'),
+        run: () => runTableAction(action),
+      });
+    }
     r.register({ id: 'editor.undo', scope: 'editor', titleKey: 'action.undo', enabled: () => true,
       run: () => { document.execCommand('undo'); } });
     r.register({ id: 'editor.redo', scope: 'editor', titleKey: 'action.redo', enabled: () => true,
@@ -1208,7 +1311,7 @@ export function App({ store, platform, windowControls }: AppProps) {
     r.register({ id: 'editor.sidebar', scope: 'editor', titleKey: 'sidebar.title', enabled: () => true,
       run: () => setSidebarOpen((current) => !current) });
     return r;
-  }, [closeMany, closeTabById, deleteGroup, duplicateTab, moveTabToGroup, resolvedTheme, togglePin, updateGroup]);
+  }, [closeMany, closeTabById, deleteGroup, duplicateTab, insertTable, moveTabToGroup, resolvedTheme, runTableAction, t, togglePin, updateGroup]);
 
   const applyEditorSwitch = useCallback(
     async (tabId: string, nextType: 'rich' | 'plain', options: { normalise?: boolean } = {}) => {
@@ -1336,37 +1439,129 @@ export function App({ store, platform, windowControls }: AppProps) {
     }
   }, [scheduleSave, t]);
 
+  /**
+   * Stores the images and puts them where the caret is, in whichever editor is
+   * open. The rich view gets a picture node, the code view gets the markdown
+   * reference the same document already reads, and the bytes live in the store
+   * so the note still has them after a reload.
+   */
+  const insertImages = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      const rich = tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.editorType === 'rich';
+      let added = 0;
+      for (const file of files) {
+        const attached = await attachFileRef.current(file);
+        if (!attached) continue;
+        added += 1;
+        if (rich) {
+          richEditorRef.current?.insertImage(attached.id, attached.filename);
+        } else {
+          const block = `![${attached.filename.replace(/[[\]]/g, '')}](attachment:${attached.id})`;
+          // The caret lands on the line after the picture, so it is drawn at
+          // once instead of waiting for the cursor to leave the reference.
+          codeEditorRef.current?.insertBlock(block, block.length + 1);
+        }
+      }
+      if (added > 0) setNotice(t('notice.imageAdded'));
+    },
+    [t],
+  );
+
   /** A screenshot on the clipboard becomes an attachment and lands in the document. */
   const pasteImageFromClipboard = useCallback(async () => {
     try {
       const items = await navigator.clipboard.read();
+      const files: File[] = [];
       for (const item of items) {
         const type = item.types.find((candidate) => candidate.startsWith('image/'));
         if (!type) continue;
         const blob = await item.getType(type);
         const extension = type.split('/')[1] ?? 'png';
-        const file = new File([blob], `screenshot-${Date.now()}.${extension}`, { type });
-        const attached = await attachFileRef.current(file);
-        if (attached) {
-          richEditorRef.current?.insertImage(attached.id, attached.filename);
-          setNotice(t('notice.imageAdded'));
-        }
+        files.push(new File([blob], `screenshot-${Date.now()}.${extension}`, { type }));
+      }
+      if (files.length === 0) {
+        setNotice(t('notice.noImage'));
         return;
       }
-      setNotice(t('notice.noImage'));
+      await insertImages(files);
     } catch {
       setNotice(t('notice.clipboardRefused'));
     }
-  }, [t]);
+  }, [insertImages, t]);
+
+  /**
+   * One clipboard entry point for the whole window. Ctrl+V of a screenshot
+   * fires a paste event wherever the focus is, and Chrome hands the picture
+   * over as a file on the event itself, so this needs no clipboard permission.
+   */
+  useEffect(() => {
+    const imagesFrom = (data: DataTransfer | null): File[] => {
+      if (!data) return [];
+      const files: File[] = [];
+      for (const item of Array.from(data.items ?? [])) {
+        if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+      if (files.length === 0) {
+        for (const file of Array.from(data.files ?? [])) {
+          if (file.type.startsWith('image/')) files.push(file);
+        }
+      }
+      return files;
+    };
+
+    const onPaste = (event: ClipboardEvent) => {
+      const files = imagesFrom(event.clipboardData);
+      if (files.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void insertImages(files);
+    };
+
+    const onDrop = (event: DragEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.noto-editor-surface')) return;
+      const files = Array.from(event.dataTransfer?.files ?? []).filter((file) => file.type.startsWith('image/'));
+      if (files.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void insertImages(files);
+    };
+
+    const onDragOver = (event: DragEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.noto-editor-surface')) return;
+      if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+      event.preventDefault();
+    };
+
+    window.addEventListener('paste', onPaste, true);
+    window.addEventListener('drop', onDrop, true);
+    window.addEventListener('dragover', onDragOver, true);
+    return () => {
+      window.removeEventListener('paste', onPaste, true);
+      window.removeEventListener('drop', onDrop, true);
+      window.removeEventListener('dragover', onDragOver, true);
+    };
+  }, [insertImages]);
 
   const openEditorMenu = useCallback((x: number, y: number) => {
     const selection = window.getSelection();
+    const tab = tabsRef.current.find((candidate) => candidate.id === activeTabRef.current);
+    const editorType = tab?.editorType === 'rich' ? ('rich' as const) : ('plain' as const);
+    const inTable =
+      editorType === 'rich'
+        ? Boolean(richEditorRef.current?.isInTable())
+        : findTableAt(textRef.current, cursorRef.current?.head ?? textRef.current.length) !== null;
     const ctx = {
       documentId: docRef.current?.id ?? '',
-      editorType: 'plain' as const,
+      editorType,
       canUndo: true,
       canRedo: true,
       hasSelection: Boolean(selection && selection.toString().length > 0),
+      inTable,
     };
     setMenu({ x, y, items: registry.menu('editor', ctx), onSelect: (id) => void registry.run(id, ctx) });
   }, [registry]);
@@ -2297,6 +2492,9 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : activeTab ? (
           <CodeEditor
             key={activeTab.id}
+            ref={codeEditorRef}
+            resolveAttachment={resolveAttachment}
+            mediaVersion={editorKey}
             value={text}
             onChange={(value) => {
               textRef.current = value;
@@ -2419,6 +2617,55 @@ export function App({ store, platform, windowControls }: AppProps) {
       }}
       onCancel={() => setSwitchAsk(null)}
     />
+    {tableDialog && (
+      <div className="noto-modal-backdrop" role="presentation" onClick={() => setTableDialog(null)}>
+        <form
+          className="noto-modal noto-table-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('action.insertTable')}
+          onClick={(event) => event.stopPropagation()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const rows = Math.max(2, Math.min(200, Number(tableDialog.rows) || 2));
+            const columns = Math.max(1, Math.min(30, Number(tableDialog.columns) || 1));
+            setTableDialog(null);
+            insertTable(rows, columns);
+          }}
+        >
+          <h2>{t('action.insertTable')}</h2>
+          <label className="noto-table-field">
+            <span>{t('table.rows')}</span>
+            <input
+              type="number"
+              min={2}
+              max={200}
+              value={tableDialog.rows}
+              onChange={(event) => setTableDialog({ ...tableDialog, rows: Number(event.target.value) })}
+              autoFocus
+            />
+          </label>
+          <label className="noto-table-field">
+            <span>{t('table.columns')}</span>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={tableDialog.columns}
+              onChange={(event) => setTableDialog({ ...tableDialog, columns: Number(event.target.value) })}
+            />
+          </label>
+          <div className="noto-table-actions">
+            <button type="button" className="noto-ghost" onClick={() => setTableDialog(null)}>
+              {t('action.cancel')}
+            </button>
+            <button type="submit" className="noto-primary">
+              {t('table.insert')}
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
     <input
       ref={fileInputRef}
       type="file"

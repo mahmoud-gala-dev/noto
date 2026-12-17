@@ -6,6 +6,8 @@
  * a switch from rich to code and back safe to offer.
  */
 
+import { isTableDivider, splitTableRow } from './tables.js';
+
 export interface RichMark {
   type: 'bold' | 'italic' | 'strike' | 'code' | 'link';
   attrs?: { href?: string };
@@ -73,6 +75,19 @@ function parseInline(text: string): RichNode[] {
   return [{ type: 'text', text: unescapeMarkdown(text) }];
 }
 
+/** One table block: a header row, then body rows, every row the same width. */
+function tableToRich(rows: readonly string[][]): RichNode {
+  const width = Math.max(1, ...rows.map((row) => row.length));
+  const content: RichNode[] = rows.map((row, rowIndex) => ({
+    type: 'tableRow',
+    content: Array.from({ length: width }, (_unused, columnIndex) => ({
+      type: rowIndex === 0 ? 'tableHeader' : 'tableCell',
+      content: [{ type: 'paragraph', content: parseInline(row[columnIndex] ?? '') }],
+    })),
+  }));
+  return { type: 'table', content };
+}
+
 /** Markdown in, Tiptap-shaped JSON out. */
 export function markdownToRich(markdown: string): RichDocument {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
@@ -115,6 +130,21 @@ export function markdownToRich(markdown: string): RichDocument {
       flushParagraph(paragraph);
       content.push({ type: 'image', attrs: { attachmentId: image[2] ?? '', alt: image[1] ?? '' } });
       index += 1;
+      continue;
+    }
+
+    // A table is a header row over a divider row, then body rows: the same
+    // shape the plain view writes, so a note reads the same in both views.
+    const divider = lines[index + 1];
+    if (line.includes('|') && divider !== undefined && isTableDivider(divider)) {
+      flushParagraph(paragraph);
+      const rows: string[][] = [splitTableRow(line)];
+      index += 2;
+      while (index < lines.length && (lines[index] as string).includes('|')) {
+        rows.push(splitTableRow(lines[index] as string));
+        index += 1;
+      }
+      content.push(tableToRich(rows));
       continue;
     }
 
@@ -258,6 +288,26 @@ export function richToMarkdown(doc: RichNode): string {
       case 'image':
         blocks.push(`![${String(node.attrs?.alt ?? '')}](attachment:${String(node.attrs?.attachmentId ?? '')})`);
         break;
+      case 'table': {
+        const rows = (node.content ?? []).map((row) =>
+          (row.content ?? []).map((cell) =>
+            (cell.content ?? [])
+              .map((child) => inlineToMarkdown(child.content))
+              .join(' ')
+              .replace(/\|/g, '\\|')
+              .trim(),
+          ),
+        );
+        const header = rows[0];
+        if (!header) break;
+        const width = Math.max(1, ...rows.map((row) => row.length));
+        const line = (cells: readonly string[]) =>
+          `| ${Array.from({ length: width }, (_unused, index) => cells[index] ?? '').join(' | ')} |`;
+        blocks.push(
+          [line(header), `| ${Array.from({ length: width }, () => '---').join(' | ')} |`, ...rows.slice(1).map(line)].join('\n'),
+        );
+        break;
+      }
       case 'youtube':
         blocks.push(`[youtube](${String(node.attrs?.url ?? '')})`);
         break;
@@ -288,7 +338,7 @@ export function richToMarkdown(doc: RichNode): string {
 }
 
 /** Constructs the rich editor cannot represent, in the order they are reported. */
-export type RichSwitchWarning = 'heading' | 'table' | 'image' | 'task' | 'nestedList';
+export type RichSwitchWarning = 'heading' | 'image' | 'task' | 'nestedList';
 
 /**
  * What a switch from code to rich text would change. Each entry names a
@@ -299,9 +349,6 @@ export function richSwitchWarnings(markdown: string): RichSwitchWarning[] {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const warnings: RichSwitchWarning[] = [];
   if (lines.some((line) => /^#{4,6}\s/.test(line))) warnings.push('heading');
-  const tableRows = lines.filter((line) => (line.match(/\|/g) ?? []).length >= 2).length;
-  const tableDivider = lines.some((line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line));
-  if (tableRows >= 2 && tableDivider) warnings.push('table');
   // An image the rich editor itself renders is not a loss; a remote image is.
   if (/!\[[^\]]*\]\((?!attachment:)[^)]*\)/.test(markdown)) warnings.push('image');
   if (lines.some((line) => /^\s*[-*+]\s+\[[ xX]\]\s/.test(line))) warnings.push('task');
@@ -323,6 +370,10 @@ const RICH_NODE_TYPES = new Set([
   'horizontalRule',
   'image',
   'youtube',
+  'table',
+  'tableRow',
+  'tableHeader',
+  'tableCell',
 ]);
 
 /**
@@ -337,6 +388,11 @@ export function fitRichDocument(doc: RichDocument): RichDocument {
     if (node.type === 'heading') {
       const level = Math.min(3, Math.max(1, Number(node.attrs?.level ?? 1) || 1));
       return { ...node, attrs: { ...node.attrs, level }, content: fitContent(node.content) };
+    }
+    if (node.type === 'tableCell' || node.type === 'tableHeader') {
+      const content = fitContent(node.content);
+      const loose = content.length > 0 && content.every((child) => child.type === 'text');
+      return { ...node, content: loose ? [{ type: 'paragraph', content }] : content };
     }
     if (!RICH_NODE_TYPES.has(node.type)) {
       const text = richToMarkdown(node).trim();

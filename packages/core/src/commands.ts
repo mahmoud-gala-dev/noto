@@ -21,6 +21,8 @@ export interface EditorCommandContext {
   canUndo: boolean;
   canRedo: boolean;
   hasSelection: boolean;
+  /** Whether the caret is inside a table, which is what table actions need. */
+  inTable: boolean;
 }
 export interface SelectionCommandContext extends EditorCommandContext {
   selectedText: string;

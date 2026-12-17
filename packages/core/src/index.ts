@@ -11,4 +11,5 @@ export * from './registry.js';
 export * from './shortcuts.js';
 export * from './markdown.js';
 export * from './media.js';
+export * from './tables.js';
 export * from './hash.js';

@@ -2017,3 +2017,91 @@ body {
 .noto-image-wrap.is-dragging .noto-image-grip {
   cursor: grabbing;
 }
+
+/* ------------------------------------------------------------------ tables ---
+   A table reads the same in both directions: borders and cell padding follow
+   the document's own direction, and the header row is tinted from the text
+   colour so it works on a light and a dark surface without another variable. */
+.noto-rich-content table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin-block: 12px;
+}
+
+.noto-rich-content th,
+.noto-rich-content td {
+  border: 1px solid var(--noto-border);
+  padding: 6px 10px;
+  vertical-align: top;
+  position: relative;
+  min-width: 2.5em;
+}
+
+.noto-rich-content th {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-weight: 600;
+  text-align: start;
+}
+
+.noto-rich-content th p,
+.noto-rich-content td p {
+  margin: 0;
+}
+
+.noto-rich-content .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--noto-accent) 22%, transparent);
+  pointer-events: none;
+}
+
+/* An image reference in the code view, drawn as the picture until the caret
+   enters its line. The source is one press away, which is how it is removed. */
+.noto-code-image {
+  padding: 6px 10px;
+}
+
+.noto-code-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.noto-code-image[data-missing='1'] {
+  font-size: 12px;
+  color: var(--noto-text-dim);
+  border: 1px dashed var(--noto-border);
+  border-radius: 6px;
+  margin-block: 4px;
+}
+
+.noto-table-dialog {
+  display: grid;
+  gap: 12px;
+}
+
+.noto-table-field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--noto-text-dim);
+}
+
+.noto-table-field input {
+  font: inherit;
+  color: var(--noto-text);
+  background: var(--noto-bg);
+  border: 1px solid var(--noto-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.noto-table-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 4px;
+}
