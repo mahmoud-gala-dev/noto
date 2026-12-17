@@ -2795,6 +2795,11 @@ body {
   margin-block-end: 0;
 }
 
+.noto-prompts-top .noto-snippets-copy {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .noto-prompts-row {
   width: 100%;
   border: 1px solid transparent;

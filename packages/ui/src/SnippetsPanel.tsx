@@ -61,11 +61,11 @@ export function SnippetsPanel(props: SnippetsPanelProps) {
               return (
                 <li key={key} className="noto-snippets-row" data-language={snippet.language || 'text'}>
                   <div className="noto-snippets-head">
-                    <span className="noto-snippets-lang">{snippet.language || t('snippets.plain')}</span>
+                    <bdi className="noto-snippets-lang">{snippet.language || t('snippets.plain')}</bdi>
                     {snippet.tags.map((tag) => (
-                      <span key={tag} className="noto-snippets-tag">
+                      <bdi key={tag} className="noto-snippets-tag">
                         #{tag}
-                      </span>
+                      </bdi>
                     ))}
                     <button
                       type="button"
