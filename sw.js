@@ -1,15 +1,15 @@
-const CACHE = 'noto-973333e5addf';
+const CACHE = 'noto-bc565eb1de04';
 const PRECACHE = [
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-192.png",
   "./icon-512.png",
-  "./assets/index-jJyykSek.js",
-  "./assets/__vite-browser-external-42cVRw53.js",
-  "./assets/ocr-nXEraBQv.js",
-  "./assets/pdf-D11902r-.js",
-  "./assets/src-CEWkRCvi.js",
+  "./assets/index-BFbGkQ6s.js",
+  "./assets/__vite-browser-external-DxB9ZPfQ.js",
+  "./assets/ocr-BlKMn2I1.js",
+  "./assets/pdf-BHIdT5NG.js",
+  "./assets/src-zaWnHCOV.js",
   "./assets/amiri-400-arabic-D0NIBXga.woff2",
   "./assets/amiri-400-latin-Czk41Rjn.woff2",
   "./assets/amiri-700-arabic-D8FrblyB.woff2",
