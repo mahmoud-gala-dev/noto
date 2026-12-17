@@ -94,6 +94,7 @@ import { isIndexableFile, loadFileTextIndex, readFileText, saveFileTextIndex, ty
 import { buildArchive, readArchive, type ArchiveNote } from './archive';
 import { docxFileName, markdownToDocx, withoutLeadingTitle } from './docx';
 import { markdownToPrintHtml } from './print';
+import { SNAPSHOT_EVERY_MS, pushSnapshot, snapshotKey, type Snapshot } from './snapshots';
 import {
   BACKUP_FOLDER_KEY,
   BACKUP_LAST_KEY,
@@ -145,6 +146,7 @@ import {
   PromptsPanel,
   KanbanPanel,
   TimelinePanel,
+  HistoryPanel,
   type PaletteItem,
   type SearchRow,
   ContextMenuHost,
@@ -346,6 +348,10 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [kanbanOpen, setKanbanOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyList, setHistoryList] = useState<Snapshot[]>([]);
+  const historyRef = useRef<Snapshot[]>([]);
+  historyRef.current = historyList;
   const [dailyList, setDailyList] = useState<DailyNote[]>([]);
   const [snippetQuery, setSnippetQuery] = useState('');
   const [snippetList, setSnippetList] = useState<Snippet[]>([]);
@@ -366,6 +372,8 @@ export function App({ store, platform, windowControls }: AppProps) {
   const openTimelineRef = useRef<() => Promise<void>>(async () => undefined);
   const exportWordRef = useRef<() => void>(() => undefined);
   const printNoteRef = useRef<() => void>(() => undefined);
+  const takeSnapshotRef = useRef<() => Promise<void>>(async () => undefined);
+  const openHistoryRef = useRef<() => Promise<void>>(async () => undefined);
   const pasteScreenshotRef = useRef<() => Promise<void>>(async () => undefined);
   const openDocumentByIdRef = useRef<((id: string) => Promise<void>) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -2606,6 +2614,59 @@ export function App({ store, platform, windowControls }: AppProps) {
     });
   }, [store]);
 
+  /** Keeps the note's text as a version, unless it is the one already kept. */
+  const takeSnapshot = useCallback(async () => {
+    const documentId = activeDocumentIdRef.current;
+    if (!documentId) return;
+    const text = textRef.current;
+    const stored = (await store.getPreference<Snapshot[]>(snapshotKey(documentId)).catch(() => null)) ?? [];
+    const next = pushSnapshot(stored, { at: Date.now(), text });
+    if (next.length === stored.length && next[0]?.at === stored[0]?.at) return;
+    await store.setPreference(snapshotKey(documentId), next).catch(() => undefined);
+    if (documentId === activeDocumentIdRef.current) setHistoryList(next);
+  }, [store]);
+  takeSnapshotRef.current = takeSnapshot;
+
+  // A note that stays open keeps a version every ten minutes, and the note that
+  // is left keeps one on the way out, so nothing depends on the tab surviving.
+  useEffect(() => {
+    const openId = activeDocumentIdRef.current;
+    if (!openId) return;
+    void store
+      .getPreference<Snapshot[]>(snapshotKey(openId))
+      .then((stored) => setHistoryList(Array.isArray(stored) ? stored : []))
+      .catch(() => setHistoryList([]));
+    void takeSnapshot();
+    const timer = window.setInterval(() => void takeSnapshot(), SNAPSHOT_EVERY_MS);
+    return () => {
+      window.clearInterval(timer);
+      void takeSnapshot();
+    };
+  }, [activeTabId, store, takeSnapshot]);
+
+  const openHistory = useCallback(async () => {
+    const documentId = activeDocumentIdRef.current;
+    if (!documentId) return;
+    const stored = (await store.getPreference<Snapshot[]>(snapshotKey(documentId)).catch(() => null)) ?? [];
+    setHistoryList(Array.isArray(stored) ? stored : []);
+    setHistoryOpen(true);
+  }, [store]);
+  openHistoryRef.current = openHistory;
+
+  /** A restore is an ordinary edit: the text goes in, and the note saves it. */
+  const restoreSnapshot = useCallback(
+    (snapshot: Snapshot) => {
+      setHistoryOpen(false);
+      setText(snapshot.text);
+      textRef.current = snapshot.text;
+      setEditorKey((current) => current + 1);
+      setSaveState('unsaved');
+      scheduleSave();
+      setNotice(t('history.restored', { when: new Date(snapshot.at).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) }));
+    },
+    [locale, t],
+  );
+
   const openPalette = useCallback(() => {
     setPaletteQuery('');
     setPaletteOpen(true);
@@ -2642,6 +2703,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       { id: 'cmd:backup-now', label: t('backup.now'), hint: t('palette.commandHint'), run: () => void runBackup(backupHandle) },
       { id: 'cmd:today-note', label: t('action.todayNote'), hint: t('palette.commandHint'), run: () => void openTodayNoteRef.current() },
       { id: 'cmd:timeline', label: t('timeline.title'), hint: t('palette.commandHint'), run: () => void openTimelineRef.current() },
+      { id: 'cmd:history', label: t('action.history'), hint: t('palette.commandHint'), run: () => void openHistoryRef.current() },
       { id: 'cmd:word', label: t('action.exportWord'), hint: t('palette.commandHint'), run: () => exportWordRef.current() },
       { id: 'cmd:pdf', label: t('action.exportPdf'), hint: t('palette.commandHint'), run: () => printNoteRef.current() },
       { id: 'cmd:kanban', label: t('kanban.title'), hint: t('palette.commandHint'), run: () => openKanbanRef.current() },
@@ -3038,6 +3100,12 @@ export function App({ store, platform, windowControls }: AppProps) {
             label: t('kanban.title'),
             disabled: !activeTab,
             onSelect: () => openKanban(),
+          },
+          {
+            id: 'history',
+            label: t('action.history'),
+            disabled: !activeTab,
+            onSelect: () => void openHistory(),
           },
           {
             id: 'export-word',
@@ -3612,7 +3680,22 @@ export function App({ store, platform, windowControls }: AppProps) {
         ) : null
       }
       attachmentsPanel={
-        timelineOpen ? (
+        historyOpen ? (
+          <HistoryPanel
+            t={t}
+            locale={locale}
+            snapshots={historyList}
+            current={text}
+            onRestore={restoreSnapshot}
+            onCopy={(snapshot) => {
+              void navigator.clipboard.writeText(snapshot.text).then(
+                () => setNotice(t('history.copied')),
+                () => setNotice(t('snippets.copyFailed')),
+              );
+            }}
+            onClose={() => setHistoryOpen(false)}
+          />
+        ) : timelineOpen ? (
           <TimelinePanel
             t={t}
             days={dailyList}

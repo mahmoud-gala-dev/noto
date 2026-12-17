@@ -17,6 +17,8 @@ export { RecoveryBanner } from './RecoveryBanner';
 export { SearchPanel } from './SearchPanel';
 export { Palette } from './Palette';
 export type { PaletteProps, PaletteItem } from './Palette';
+export { HistoryPanel } from './HistoryPanel';
+export type { HistoryPanelProps } from './HistoryPanel';
 export { TimelinePanel } from './TimelinePanel';
 export type { TimelinePanelProps } from './TimelinePanel';
 export { KanbanPanel } from './KanbanPanel';

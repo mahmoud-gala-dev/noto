@@ -605,6 +605,11 @@ export class DexieStore implements StorePort {
     return rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
+  /** Drops the copy in the database, for a caller that keeps the bytes elsewhere. */
+  async dropAttachmentBytes(id: string): Promise<void> {
+    await this.conn.attachmentBytes.delete(id);
+  }
+
   async getAttachmentBytes(id: string): Promise<Uint8Array | null> {
     const row = await this.conn.attachmentBytes.get(id);
     return row?.bytes ?? null;

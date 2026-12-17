@@ -1,6 +1,7 @@
 import type { StorePort } from '@noto/storage';
 import { DexieStore } from '@noto/storage/dexie';
 import { IpcStore } from './ipc-store';
+import { wrapStoreWithOpfs } from './file-bytes';
 
 export interface StoreBundle {
   store: StorePort;
@@ -26,5 +27,6 @@ export function createStore(): StoreBundle {
       },
     };
   }
-  return { store: new DexieStore('noto'), platform: 'web' };
+  // On the web the uploaded files live in the browser's own file system.
+  return { store: wrapStoreWithOpfs(new DexieStore('noto')), platform: 'web' };
 }

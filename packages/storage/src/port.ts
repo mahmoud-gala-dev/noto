@@ -152,6 +152,8 @@ export interface StorePort {
   addAttachment(input: NewAttachmentInput): Promise<Attachment>;
   listAttachments(documentId: string): Promise<Attachment[]>;
   getAttachmentBytes(id: string): Promise<Uint8Array | null>;
+  /** Optional: a backend that keeps the bytes in a file system drops its own copy. */
+  dropAttachmentBytes?(id: string): Promise<void>;
   deleteAttachment(id: string): Promise<void>;
 
   getDocumentPreferences(documentId: string): Promise<DocumentPreferences | null>;
