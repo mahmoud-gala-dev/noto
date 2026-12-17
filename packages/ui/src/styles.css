@@ -878,9 +878,9 @@ body {
 .noto-context-menu {
   position: fixed;
   z-index: 100;
-  min-width: 220px;
-  max-width: 320px;
-  padding: 4px;
+  min-width: 280px;
+  max-width: 400px;
+  padding: 6px;
   background: var(--noto-surface);
   border: 1px solid var(--noto-border);
   border-radius: var(--noto-radius);
@@ -894,15 +894,16 @@ body {
 .noto-context-menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   font: inherit;
+  font-size: 14.5px;
   text-align: start;
   color: var(--noto-text);
   background: transparent;
   border: 0;
-  border-radius: 6px;
-  padding: 6px 8px;
+  border-radius: 7px;
+  padding: 10px 12px;
   cursor: pointer;
 }
 
@@ -926,15 +927,15 @@ body {
 
 .noto-context-menu-shortcut {
   color: var(--noto-text-dim);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .noto-context-submenu {
   position: absolute;
   inset-inline-start: calc(100% - 4px);
-  inset-block-start: -4px;
-  min-width: 180px;
-  padding: 4px;
+  inset-block-start: -6px;
+  min-width: 240px;
+  padding: 6px;
   background: var(--noto-surface);
   border: 1px solid var(--noto-border);
   border-radius: var(--noto-radius);

@@ -1718,6 +1718,9 @@ export function App({ store, platform, windowControls }: AppProps) {
     // of every command. A group header runs nothing: it opens its own submenu.
     const menuGroup = (id: string, titleKey: string) =>
       r.register({ id, scope: 'editor', titleKey, enabled: () => true, run: () => undefined });
+    // A new note is the one thing the menu should reach without leaving the page.
+    r.register({ id: 'document.new', scope: 'editor', titleKey: 'action.newDocument', enabled: () => true,
+      run: () => void addDocument({}) });
     menuGroup('editor.menu.edit', 'menu.group.edit');
     menuGroup('editor.menu.table', 'menu.group.table');
     menuGroup('editor.menu.text', 'menu.group.text');

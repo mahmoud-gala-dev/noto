@@ -19,3 +19,4 @@ export * from './hash.js';
 export * from './outline.js';
 export * from './snippets.js';
 export * from './prompts.js';
+export * from './projects.js';
