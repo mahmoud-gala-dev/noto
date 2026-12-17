@@ -62,6 +62,9 @@ export interface FoldedText {
   map: number[];
 }
 
+/** Where the kept searches live in the store. */
+export const SAVED_SEARCHES_KEY = 'savedSearches';
+
 /** Folds text for comparison, keeping the way back to the original offsets. */
 export function foldForSearch(input: string): FoldedText {
   const out: string[] = [];

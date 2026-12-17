@@ -257,6 +257,9 @@ const en: Catalogue = {
 
   'archive.imported': '{count} notes imported',
   'archive.failed': 'The archive could not be read or written',
+  'search.save': 'Keep this search',
+  'search.saved': 'Saved searches',
+  'search.forget': 'Forget this search',
   'search.title': 'Search every note',
   'search.placeholder': 'Search every note and its text',
   'search.hint': 'Type a word to search every note. Arabic matches whatever the vowels and the alef are.',
@@ -613,6 +616,9 @@ const ar: Catalogue = {
 
   'archive.imported': '{count} نوتة اتضافت',
   'archive.failed': 'مش قادر يقرأ أو يكتب الأرشيف',
+  'search.save': 'احفظ البحث ده',
+  'search.saved': 'بحوث محفوظة',
+  'search.forget': 'امسح البحث ده',
   'search.title': 'البحث في كل الملفات',
   'search.placeholder': 'ابحث في كل الملفات ونصوصها',
   'search.hint': 'اكتب كلمة والبحث بيدور في كل النوتات. العربي بيتطابق مهما كانت التشكيل أو الألف.',

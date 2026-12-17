@@ -29,6 +29,11 @@ export interface SearchPanelProps {
   notes: number;
   busy: boolean;
   onPick: (row: SearchRow) => void;
+  /** The searches kept from before, and what to do with one. */
+  saved: string[];
+  onSave: () => void;
+  onPickSaved: (query: string) => void;
+  onRemoveSaved: (query: string) => void;
   onClose: () => void;
 }
 
@@ -93,10 +98,39 @@ export function SearchPanel(props: SearchPanelProps) {
             aria-label={t('search.placeholder')}
             onChange={(event) => props.onQueryChange(event.target.value)}
           />
+          <button
+            type="button"
+            className="noto-search-save"
+            onClick={props.onSave}
+            disabled={props.query.trim().length === 0 || props.saved.includes(props.query.trim())}
+            title={t('search.save')}
+            aria-label={t('search.save')}
+          >
+            &#9734;
+          </button>
           <button type="button" className="noto-search-close" onClick={props.onClose} aria-label={t('action.close')}>
             &#215;
           </button>
         </div>
+        {props.saved.length > 0 && (
+          <div className="noto-search-saved" aria-label={t('search.saved')}>
+            {props.saved.map((query) => (
+              <span key={query} className="noto-search-chip">
+                <button type="button" className="noto-search-chip-text" onClick={() => props.onPickSaved(query)}>
+                  {query}
+                </button>
+                <button
+                  type="button"
+                  className="noto-search-chip-remove"
+                  onClick={() => props.onRemoveSaved(query)}
+                  aria-label={t('search.forget')}
+                >
+                  &#215;
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="noto-search-summary" aria-live="polite">
           {props.busy
             ? t('search.busy')

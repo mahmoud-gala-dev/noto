@@ -46,6 +46,7 @@ import {
   filterPrompts,
   PROJECTS_KEY,
   cleanMarkdown,
+  SAVED_SEARCHES_KEY,
   kanbanCards,
   setCardState,
   type KanbanCard,
@@ -318,6 +319,7 @@ export function App({ store, platform, windowControls }: AppProps) {
   const [searchCorpus, setSearchCorpus] = useState<{ id: string; title: string; text: string }[]>([]);
   const [searchFiles, setSearchFiles] = useState<{ id: string; title: string; text: string; noteId: string; noteTitle: string }[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [savedSearches, setSavedSearches] = useState<string[]>([]);
   const [archiveBusy, setArchiveBusy] = useState(false);
   // The weekly backup: the folder the user picked, what it allows right now,
   // and when the last copy was written.
@@ -2486,6 +2488,15 @@ export function App({ store, platform, windowControls }: AppProps) {
 
   useEffect(() => {
     void store
+      .getPreference<string[]>(SAVED_SEARCHES_KEY)
+      .then((stored) => {
+        if (Array.isArray(stored)) setSavedSearches(stored.filter((item) => typeof item === 'string'));
+      })
+      .catch(() => undefined);
+  }, [store]);
+
+  useEffect(() => {
+    void store
       .getPreference<ProjectMap>(PROJECTS_KEY)
       .then((stored) => {
         if (stored && typeof stored === 'object') setProjects(stored);
@@ -2521,6 +2532,26 @@ export function App({ store, platform, windowControls }: AppProps) {
     }
     codeEditorRef.current?.reveal(heading.offset, heading.offset + heading.text.length);
   }, []);
+
+  /** Keeps a search for later, once, and forgets one when it is removed. */
+  const saveSearch = useCallback(() => {
+    const query = searchQuery.trim();
+    if (query.length === 0) return;
+    setSavedSearches((current) => {
+      if (current.includes(query)) return current;
+      const next = [...current, query].slice(-20);
+      void store.setPreference(SAVED_SEARCHES_KEY, next).catch(() => undefined);
+      return next;
+    });
+  }, [searchQuery, store]);
+
+  const forgetSearch = useCallback((query: string) => {
+    setSavedSearches((current) => {
+      const next = current.filter((item) => item !== query);
+      void store.setPreference(SAVED_SEARCHES_KEY, next).catch(() => undefined);
+      return next;
+    });
+  }, [store]);
 
   const openPalette = useCallback(() => {
     setPaletteQuery('');
@@ -3778,6 +3809,10 @@ export function App({ store, platform, windowControls }: AppProps) {
         notes={searchResults.length + searchFiles.length}
         busy={searchBusy}
         onPick={(row) => void pickSearchRow(row)}
+        saved={savedSearches}
+        onSave={saveSearch}
+        onPickSaved={(query) => setSearchQuery(query)}
+        onRemoveSaved={forgetSearch}
         onClose={() => setSearchOpen(false)}
       />
     )}
