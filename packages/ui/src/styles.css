@@ -1980,8 +1980,18 @@ body {
 /* ------------------------------------------- image grip: drag to move --- */
 .noto-image-wrap {
   position: relative;
-  display: inline-block;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   max-width: 100%;
+}
+
+.noto-image-wrap[data-align='center'] {
+  align-items: center;
+}
+
+.noto-image-wrap[data-align='end'] {
+  align-items: flex-end;
 }
 
 .noto-image-grip {
@@ -2076,6 +2086,71 @@ body {
   border: 1px dashed var(--noto-border);
   border-radius: 6px;
   margin-block: 4px;
+}
+
+/* The strip that sets how wide a picture is and where it lines up, drawn over
+   the picture in the code view and out of the way until the pointer is on it. */
+.noto-code-image {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 10px;
+}
+
+.noto-code-image[data-align='center'] {
+  align-items: center;
+}
+
+.noto-code-image[data-align='end'] {
+  align-items: flex-end;
+}
+
+.noto-code-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.noto-code-image-bar {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 16px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.62);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.noto-code-image:hover .noto-code-image-bar,
+.noto-code-image-bar:focus-within {
+  opacity: 1;
+}
+
+.noto-code-image-button {
+  min-width: 30px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #f4f4f5;
+  font-family: var(--noto-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.noto-code-image-button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.noto-code-image-button[data-active='1'] {
+  background: var(--noto-accent);
+  color: #fff;
 }
 
 /* A table drawn in the code view: the same borders and header tint as the rich

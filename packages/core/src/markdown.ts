@@ -6,6 +6,7 @@
  * a switch from rich to code and back safe to offer.
  */
 
+import { imageMarkdown, IMAGE_REFERENCE, parseImageMeta } from './images.js';
 import { isTableDivider, splitTableRow } from './tables.js';
 
 export interface RichMark {
@@ -125,10 +126,14 @@ export function markdownToRich(markdown: string): RichDocument {
       continue;
     }
 
-    const image = /^!\[([^\]]*)\]\(attachment:([A-Za-z0-9]{10,40})\)$/.exec(line);
+    const image = IMAGE_REFERENCE.exec(line);
     if (image) {
       flushParagraph(paragraph);
-      content.push({ type: 'image', attrs: { attachmentId: image[2] ?? '', alt: image[1] ?? '' } });
+      const meta = parseImageMeta(image[3]);
+      content.push({
+        type: 'image',
+        attrs: { attachmentId: image[2] ?? '', alt: image[1] ?? '', width: meta.width, align: meta.align },
+      });
       index += 1;
       continue;
     }
@@ -286,7 +291,12 @@ export function richToMarkdown(doc: RichNode): string {
         blocks.push('---');
         break;
       case 'image':
-        blocks.push(`![${String(node.attrs?.alt ?? '')}](attachment:${String(node.attrs?.attachmentId ?? '')})`);
+        blocks.push(
+          imageMarkdown(String(node.attrs?.alt ?? ''), String(node.attrs?.attachmentId ?? ''), {
+            width: typeof node.attrs?.width === 'number' ? node.attrs.width : null,
+            align: (node.attrs?.align as 'start' | 'center' | 'end' | null) ?? null,
+          }),
+        );
         break;
       case 'table': {
         const rows = (node.content ?? []).map((row) =>

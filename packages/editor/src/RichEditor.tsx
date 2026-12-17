@@ -90,7 +90,15 @@ export function RichEditor(props: RichEditorProps) {
       group: 'block',
       atom: true,
       draggable: true,
-      addAttributes: () => ({ attachmentId: { default: '' }, alt: { default: '' } }),
+      addAttributes: () => ({
+        attachmentId: { default: '' },
+        alt: { default: '' },
+        // How wide the picture is in the text column, and where it lines up.
+        // Both live in the reference's title in the markdown, so a note keeps
+        // them through a switch of view.
+        width: { default: null },
+        align: { default: null },
+      }),
       parseHTML: () => [{ tag: 'img[data-attachment-id]' }],
       renderHTML: ({ HTMLAttributes }) => ['img', { ...HTMLAttributes, 'data-attachment-id': HTMLAttributes.attachmentId }],
       addNodeView: () => ({ node, editor, getPos }) => {
@@ -107,6 +115,8 @@ export function RichEditor(props: RichEditorProps) {
         img.alt = String(node.attrs.alt ?? '');
         img.loading = 'lazy';
         img.src = url;
+        if (typeof node.attrs.width === 'number') img.style.width = `${node.attrs.width}%`;
+        wrapper.dataset.align = String(node.attrs.align ?? 'start');
         wrapper.append(img);
 
         /**

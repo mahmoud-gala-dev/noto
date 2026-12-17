@@ -1,5 +1,17 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
-import { findTableBlocks, findTaskLines, formatTable, nextTaskLine, tableBlockAt } from '@noto/core';
+import {
+  findTableBlocks,
+  findTaskLines,
+  formatTable,
+  IMAGE_REFERENCE,
+  IMAGE_WIDTH_CHOICES,
+  nextTaskLine,
+  parseImageMeta,
+  tableBlockAt,
+  withImageMeta,
+  type ImageAlign,
+  type ImageMeta,
+} from '@noto/core';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   bracketMatching,
@@ -47,12 +59,16 @@ export interface CodeEditorHandle {
 }
 
 /** A line that is nothing but a reference to a stored image. */
-const IMAGE_LINE = /^!\[([^\]]*)\]\(attachment:([A-Za-z0-9]{10,40})\)$/;
+const IMAGE_LINE = IMAGE_REFERENCE;
 
 /**
  * An image reference drawn as the picture itself, until the caret enters the
  * line, which brings the source back for editing or deleting. The plain editor
  * is a source view, but an image cannot be read as text at all.
+ *
+ * The strip on the picture sets how wide it is and where it lines up. Both are
+ * written into the reference's own title, so the note stays one line of
+ * markdown and the rich view reads the same settings.
  */
 class ImageWidget extends WidgetType {
   constructor(
@@ -60,18 +76,29 @@ class ImageWidget extends WidgetType {
     readonly to: number,
     readonly url: string | null,
     readonly alt: string,
+    readonly markdown: string,
+    readonly meta: ImageMeta,
   ) {
     super();
   }
 
   override eq(other: ImageWidget): boolean {
-    return other.from === this.from && other.to === this.to && other.url === this.url && other.alt === this.alt;
+    return (
+      other.from === this.from &&
+      other.to === this.to &&
+      other.url === this.url &&
+      other.alt === this.alt &&
+      other.markdown === this.markdown &&
+      other.meta.width === this.meta.width &&
+      other.meta.align === this.meta.align
+    );
   }
 
   override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'noto-code-image';
     wrap.title = this.alt;
+    wrap.dataset.align = this.meta.align ?? 'start';
     if (!this.url) {
       wrap.dataset.missing = '1';
       wrap.textContent = this.alt || 'image';
@@ -81,10 +108,53 @@ class ImageWidget extends WidgetType {
     img.src = this.url;
     img.alt = this.alt;
     img.loading = 'lazy';
+    if (this.meta.width) img.style.width = `${this.meta.width}%`;
     wrap.append(img);
+
+    const apply = (patch: Partial<ImageMeta>) => {
+      const next = withImageMeta(this.markdown, patch);
+      if (next === this.markdown) return;
+      view.dispatch({ changes: { from: this.from, to: this.to, insert: next } });
+    };
+
+    const bar = document.createElement('div');
+    bar.className = 'noto-code-image-bar';
+    const button = (label: string, title: string, active: boolean, run: () => void) => {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.className = 'noto-code-image-button';
+      control.textContent = label;
+      control.title = title;
+      control.setAttribute('aria-label', title);
+      control.dataset.active = active ? '1' : '0';
+      control.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        run();
+      });
+      bar.append(control);
+    };
+
+    for (const width of IMAGE_WIDTH_CHOICES) {
+      button(`${width}%`, `${width}%`, this.meta.width === width, () =>
+        apply({ width: this.meta.width === width ? null : width }),
+      );
+    }
+    const aligns: Array<[ImageAlign, string, string]> = [
+      ['start', '⇤', 'Line up with the text'],
+      ['center', '↔', 'Centre'],
+      ['end', '⇥', 'Line up with the far edge'],
+    ];
+    for (const [align, glyph, title] of aligns) {
+      button(glyph, title, this.meta.align === align, () =>
+        apply({ align: this.meta.align === align ? null : align }),
+      );
+    }
+    wrap.append(bar);
+
     // Pressing the picture puts the caret on its line, so the source comes back
     // and the reference can be edited or removed with the keyboard.
-    wrap.addEventListener('mousedown', (event) => {
+    img.addEventListener('mousedown', (event) => {
       event.preventDefault();
       view.dispatch({ selection: { anchor: Math.min(this.from + 1, this.to) }, scrollIntoView: true });
       view.focus();
@@ -120,7 +190,14 @@ function imageDecorations(
     if (selection.to >= line.from && selection.from <= line.to) continue;
     ranges.push(
       Decoration.replace({
-        widget: new ImageWidget(line.from, line.to, lookup(match[2] ?? ''), match[1] ?? ''),
+        widget: new ImageWidget(
+          line.from,
+          line.to,
+          lookup(match[2] ?? ''),
+          match[1] ?? '',
+          line.text,
+          parseImageMeta(match[3]),
+        ),
         block: true,
       }).range(line.from, line.to),
     );
