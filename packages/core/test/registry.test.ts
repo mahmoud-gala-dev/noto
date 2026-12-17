@@ -77,3 +77,44 @@ describe('command registry', () => {
     expect(item?.children.map((child) => child.id)).toEqual(['b']);
   });
 });
+
+describe('a menu with groups', () => {
+  const editorCtx = (over: Record<string, unknown> = {}) => ({
+    documentId: 'd1',
+    editorType: 'plain' as const,
+    canUndo: true,
+    canRedo: true,
+    hasSelection: false,
+    inTable: false,
+    ...over,
+  });
+
+  const grouped = () =>
+    new CommandRegistry()
+      .register({ id: 'menu.table', scope: 'editor', titleKey: 'menu.group.table', enabled: () => true, run: () => undefined })
+      .register({ id: 'table.add', scope: 'editor', group: 'menu.table', titleKey: 'add', enabled: () => true, run: () => undefined })
+      .register({
+        id: 'table.row',
+        scope: 'editor',
+        group: 'menu.table',
+        titleKey: 'row',
+        enabled: (ctx) => ctx.inTable,
+        disabledReason: () => 'not in a table',
+        run: () => undefined,
+      })
+      .register({ id: 'editor.undo', scope: 'editor', titleKey: 'undo', enabled: () => true, run: () => undefined });
+
+  it('keeps a grouped command out of the top level and inside its group', () => {
+    const items = grouped().menu('editor', editorCtx());
+    expect(items.map((item) => item.id)).toEqual(['menu.table', 'editor.undo']);
+    expect(items[0]?.children.map((child) => child.id)).toEqual(['table.add', 'table.row']);
+  });
+
+  it('still disables a grouped command by the same rule as before', () => {
+    const [group] = grouped().menu('editor', editorCtx());
+    expect(group?.children[1]?.disabled).toBe(true);
+    expect(group?.children[1]?.disabledReason).toBe('not in a table');
+    const [inTable] = grouped().menu('editor', editorCtx({ inTable: true }));
+    expect(inTable?.children[1]?.disabled).toBe(false);
+  });
+});

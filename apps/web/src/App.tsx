@@ -1245,35 +1245,39 @@ export function App({ store, platform, windowControls }: AppProps) {
     r.register({ id: 'group.delete', scope: 'tabGroup', titleKey: 'action.deleteGroup', danger: true,
       enabled: () => groupsRef.current.length > 1,
       run: (ctx) => void deleteGroup(ctx.groupId) });
-    r.register({ id: 'document.appearance', scope: 'editor', titleKey: 'action.appearance', enabled: () => true,
+    // The right-click menu is four short groups and one loose action, not a list
+    // of every command. A group header runs nothing: it opens its own submenu.
+    const menuGroup = (id: string, titleKey: string) =>
+      r.register({ id, scope: 'editor', titleKey, enabled: () => true, run: () => undefined });
+    menuGroup('editor.menu.edit', 'menu.group.edit');
+    menuGroup('editor.menu.table', 'menu.group.table');
+    menuGroup('editor.menu.text', 'menu.group.text');
+    menuGroup('editor.menu.view', 'menu.group.view');
+    r.register({ id: 'document.appearance', scope: 'editor', titleKey: 'action.appearance', enabled: () => true, group: 'editor.menu.text',
       run: () => setAppearanceOpen(true) });
-    r.register({ id: 'editor.switchType', scope: 'editor', titleKey: 'action.changeEditorType', enabled: () => true,
+    r.register({ id: 'editor.switchType', scope: 'editor', group: 'editor.menu.view', titleKey: 'action.changeEditorType', enabled: () => true,
       run: () => { const id = activeTabRef.current; if (id) void switchEditorTypeRef.current(id); } });
-    r.register({ id: 'editor.selectAll', scope: 'editor', titleKey: 'action.selectAll', enabled: () => true,
+    r.register({ id: 'editor.selectAll', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.selectAll', enabled: () => true,
       run: () => { document.execCommand('selectAll'); } });
-    r.register({ id: 'editor.copy', scope: 'editor', titleKey: 'action.copy', enabled: (ctx) => ctx.hasSelection,
+    r.register({ id: 'editor.copy', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.copy', enabled: (ctx) => ctx.hasSelection,
       run: () => { document.execCommand('copy'); } });
-    r.register({ id: 'editor.cut', scope: 'editor', titleKey: 'action.cut', enabled: (ctx) => ctx.hasSelection,
+    r.register({ id: 'editor.cut', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.cut', enabled: (ctx) => ctx.hasSelection,
       run: () => { document.execCommand('cut'); } });
-    r.register({ id: 'editor.paste', scope: 'editor', titleKey: 'action.paste', enabled: () => true,
+    r.register({ id: 'editor.paste', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.paste', enabled: () => true,
       run: () => { void pasteFromClipboard(); } });
-    r.register({ id: 'editor.pasteImage', scope: 'editor', titleKey: 'action.pasteImage', enabled: () => true,
+    r.register({ id: 'editor.pasteImage', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.pasteImage', enabled: () => true,
       run: () => { void pasteImageFromClipboard(); } });
     // Tables: insert from a preset or from the dialog, then the row and column
     // actions, which only make sense with the caret inside a table.
     const TABLE_PRESETS: Array<[number, number]> = [[2, 2], [3, 3], [4, 4], [2, 4], [4, 2]];
-    r.register({ id: 'editor.insertTable', scope: 'editor', titleKey: 'action.insertTable', enabled: () => true,
-      run: () => setTableDialog({ rows: 3, columns: 3 }),
-      children: () => [
-        ...TABLE_PRESETS.map(([rows, columns]) => `editor.insertTable.${rows}x${columns}`),
-        'editor.insertTable.custom',
-      ] });
+    r.register({ id: 'editor.insertTable', scope: 'editor', group: 'editor.menu.table', titleKey: 'action.insertTable',
+      enabled: () => true, run: () => setTableDialog({ rows: 3, columns: 3 }) });
     for (const [rows, columns] of TABLE_PRESETS) {
-      r.register({ id: `editor.insertTable.${rows}x${columns}`, scope: 'editor', titleKey: `table.preset.${rows}x${columns}`,
-        enabled: () => true, run: () => insertTable(rows, columns) });
+      r.register({ id: `editor.insertTable.${rows}x${columns}`, scope: 'editor', group: 'editor.menu.table',
+        titleKey: `table.preset.${rows}x${columns}`, enabled: () => true, run: () => insertTable(rows, columns) });
     }
-    r.register({ id: 'editor.insertTable.custom', scope: 'editor', titleKey: 'table.custom', enabled: () => true,
-      run: () => setTableDialog({ rows: 3, columns: 3 }) });
+    r.register({ id: 'editor.insertTable.custom', scope: 'editor', group: 'editor.menu.table', titleKey: 'table.custom',
+      enabled: () => true, run: () => setTableDialog({ rows: 3, columns: 3 }) });
     const tableActions: Array<[TableAction, string]> = [
       ['addRowBefore', 'action.tableAddRowBefore'],
       ['addRowAfter', 'action.tableAddRowAfter'],
@@ -1287,6 +1291,7 @@ export function App({ store, platform, windowControls }: AppProps) {
       r.register({
         id: `editor.table.${action}`,
         scope: 'editor',
+        group: 'editor.menu.table',
         titleKey,
         danger: action === 'deleteTable' || action === 'deleteRow' || action === 'deleteColumn',
         enabled: (ctx) => ctx.inTable,
@@ -1298,21 +1303,21 @@ export function App({ store, platform, windowControls }: AppProps) {
     r.register({ id: 'editor.checklist', scope: 'editor', titleKey: 'action.insertChecklist',
       enabled: () => tabsRef.current.find((tab) => tab.id === activeTabRef.current)?.editorType !== 'rich',
       run: () => { codeEditorRef.current?.insertBlock('- [ ] ', 6); } });
-    r.register({ id: 'editor.undo', scope: 'editor', titleKey: 'action.undo', enabled: () => true,
+    r.register({ id: 'editor.undo', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.undo', enabled: () => true,
       run: () => { document.execCommand('undo'); } });
-    r.register({ id: 'editor.redo', scope: 'editor', titleKey: 'action.redo', enabled: () => true,
+    r.register({ id: 'editor.redo', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.redo', enabled: () => true,
       run: () => { document.execCommand('redo'); } });
-    r.register({ id: 'editor.copyMarkdown', scope: 'editor', titleKey: 'action.copyMarkdown', enabled: () => true,
+    r.register({ id: 'editor.copyMarkdown', scope: 'editor', group: 'editor.menu.edit', titleKey: 'action.copyMarkdown', enabled: () => true,
       run: () => { void navigator.clipboard.writeText(textRef.current).then(() => setNotice(t('notice.copied'))).catch(() => undefined); } });
-    r.register({ id: 'editor.bigger', scope: 'editor', titleKey: 'action.zoomIn', enabled: () => true,
+    r.register({ id: 'editor.bigger', scope: 'editor', group: 'editor.menu.text', titleKey: 'action.zoomIn', enabled: () => true,
       run: () => setTextZoom((current) => clampZoom(current + ZOOM_STEP)) });
-    r.register({ id: 'editor.smaller', scope: 'editor', titleKey: 'action.zoomOut', enabled: () => true,
+    r.register({ id: 'editor.smaller', scope: 'editor', group: 'editor.menu.text', titleKey: 'action.zoomOut', enabled: () => true,
       run: () => setTextZoom((current) => clampZoom(current - ZOOM_STEP)) });
-    r.register({ id: 'editor.quick', scope: 'editor', titleKey: 'quick.title', enabled: () => true,
+    r.register({ id: 'editor.quick', scope: 'editor', group: 'editor.menu.text', titleKey: 'quick.title', enabled: () => true,
       run: () => setQuickRequest((current) => current + 1) });
-    r.register({ id: 'editor.direction', scope: 'editor', titleKey: 'action.flipDirection', enabled: () => true,
+    r.register({ id: 'editor.direction', scope: 'editor', group: 'editor.menu.text', titleKey: 'action.flipDirection', enabled: () => true,
       run: () => setDirOverride((current) => (current === 'rtl' ? 'ltr' : 'rtl')) });
-    r.register({ id: 'editor.sidebar', scope: 'editor', titleKey: 'sidebar.title', enabled: () => true,
+    r.register({ id: 'editor.sidebar', scope: 'editor', group: 'editor.menu.view', titleKey: 'sidebar.title', enabled: () => true,
       run: () => setSidebarOpen((current) => !current) });
     return r;
   }, [closeMany, closeTabById, deleteGroup, duplicateTab, insertTable, moveTabToGroup, resolvedTheme, runTableAction, t, togglePin, updateGroup]);

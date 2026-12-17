@@ -54,10 +54,30 @@ export class CommandRegistry {
     };
   }
 
-  /** The menu for a scope: every registered command, resolved against the context. */
+  /**
+   * The menu for a scope: every registered command, resolved against the
+   * context. A command that names a group is not drawn at the top; it becomes a
+   * child of the item with that id, after the children that item declares.
+   */
   menu<S extends CommandScope>(scope: S, ctx: CommandContextMap[S]): ResolvedMenuItem[] {
-    return this.forScope(scope)
-      .map((command) => this.resolve(command.id, ctx))
+    const commands = this.forScope(scope);
+    const grouped = new Map<string, CommandDefinition<CommandScope>[]>();
+    for (const command of commands) {
+      if (!command.group) continue;
+      const list = grouped.get(command.group) ?? [];
+      list.push(command);
+      grouped.set(command.group, list);
+    }
+    return commands
+      .filter((command) => !command.group)
+      .map((command) => {
+        const item = this.resolve(command.id, ctx);
+        if (!item) return null;
+        const extra = (grouped.get(command.id) ?? [])
+          .map((child) => this.resolve(child.id, ctx))
+          .filter((child): child is ResolvedMenuItem => child !== null);
+        return extra.length > 0 ? { ...item, children: [...item.children, ...extra] } : item;
+      })
       .filter((item): item is ResolvedMenuItem => item !== null);
   }
 

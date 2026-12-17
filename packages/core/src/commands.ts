@@ -58,6 +58,12 @@ export interface CommandDefinition<S extends CommandScope = CommandScope> {
   readonly icon?: string;
   readonly shortcut?: string;
   readonly danger?: boolean;
+  /**
+   * The id of the menu item this command belongs under. A grouped command is
+   * not drawn at the top of the menu: it is a child of that item, which is how
+   * a long right-click menu stays short without losing an action.
+   */
+  readonly group?: string;
   enabled(ctx: CommandContextMap[S]): boolean;
   disabledReason?(ctx: CommandContextMap[S]): string;
   run(ctx: CommandContextMap[S]): void | Promise<void>;
